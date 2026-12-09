@@ -1,0 +1,12 @@
+# @kasugaijs/hono
+
+## 0.1.0-rc.0
+
+### Minor Changes
+
+- [`f0edce6`](https://github.com/tarao1006/kasugai/commit/f0edce67794ce8cac603b1e3093a4b509765b9ae) Thanks [@tarao1006](https://github.com/tarao1006)! - First release candidate. File-based API routes with schema checks, a generated typed client with TanStack Query and SWR options, an OpenAPI document, and server adapters for Hono, h3 and Express.
+
+### Patch Changes
+
+- Updated dependencies [[`f0edce6`](https://github.com/tarao1006/kasugai/commit/f0edce67794ce8cac603b1e3093a4b509765b9ae)]:
+  - kasugai@0.1.0-rc.0
