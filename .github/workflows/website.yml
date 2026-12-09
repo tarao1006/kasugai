@@ -1,0 +1,54 @@
+name: website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - pnpm-lock.yaml
+      - .github/workflows/website.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: 2026.11.2
+      - id: pages
+        uses: actions/configure-pages@v6.0.0
+      - run: pnpm install --frozen-lockfile --filter @kasugaijs/website
+      - run: pnpm --filter @kasugaijs/website build
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
+          ASTRO_TELEMETRY_DISABLED: "1"
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: website/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1

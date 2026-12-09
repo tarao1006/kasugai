@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "customConditions": ["@kasugaijs/source"],
+    "types": ["node"]
+  },
+  "include": [
+    "packages/*/src",
+    "oxfmt.config.ts",
+    "oxlint.config.ts",
+    "vitest.config.ts"
+  ]
+}

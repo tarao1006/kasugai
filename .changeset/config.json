@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "changelog": [
+    "@changesets/changelog-github",
+    { "repo": "tarao1006/kasugai" }
+  ],
+  "commit": false,
+  "fixed": [
+    [
+      "kasugai",
+      "@kasugaijs/express",
+      "@kasugaijs/h3",
+      "@kasugaijs/hono",
+      "@kasugaijs/vite",
+      "@kasugaijs/zod"
+    ]
+  ],
+  "access": "public",
+  "baseBranch": "main"
+}

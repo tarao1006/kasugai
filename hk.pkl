@@ -1,0 +1,21 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+// oxfmt and oxlint come from node_modules, so steps run through `pnpm exec`.
+// Which files each tool skips stays in oxfmt.config.ts and oxlint.config.ts.
+steps {
+  ["oxfmt"] = (Builtins.oxfmt) {
+    prefix = List("pnpm", "exec")
+    // oxfmt.config.ts turns on `astro`, which the builtin's globs leave out.
+    glob = (super.glob as List<String>) + List("**/*.astro")
+  }
+  ["oxlint"] = (Builtins.ox_lint) {
+    prefix = "pnpm exec"
+    // `pnpm lint` runs with type-aware rules; the builtin does not. A batch of
+    // files that oxlint.config.ts ignores selects nothing, which is not an error.
+    check = "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern --format sarif {{files}}"
+    fix = "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern --fix {{files}}"
+    // Lint after formatting, so it sees the files as they will be committed.
+    depends = "oxfmt"
+  }
+}

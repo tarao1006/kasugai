@@ -1,0 +1,30 @@
+{
+  "name": "@kasugaijs/kasugai-monorepo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b packages/*/tsconfig.build.json",
+    "changeset": "changeset",
+    "check:package": "pnpm -r --filter './packages/*' exec sh -c 'publint --strict && attw --pack . --profile esm-only'",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-aware --max-warnings=0",
+    "release": "pnpm build && changeset publish",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "catalog:",
+    "@astrojs/compiler-rs": "catalog:",
+    "@changesets/changelog-github": "catalog:",
+    "@changesets/cli": "catalog:",
+    "@types/node": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "publint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
