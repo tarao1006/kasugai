@@ -1,0 +1,49 @@
+{
+  "name": "@kasugaijs/zod",
+  "version": "0.0.0",
+  "description": "zod adapter for kasugai: route checks, JSON Schema conversion, and queryArray",
+  "keywords": [
+    "kasugai"
+  ],
+  "homepage": "https://github.com/tarao1006/kasugai#readme",
+  "bugs": {
+    "url": "https://github.com/tarao1006/kasugai/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Taiga Katarao",
+    "url": "https://github.com/tarao1006"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarao1006/kasugai.git",
+    "directory": "packages/zod"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/__tests__"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@kasugaijs/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "dependencies": {
+    "kasugai": "workspace:*"
+  },
+  "devDependencies": {
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "zod": "^4.1.0"
+  }
+}
