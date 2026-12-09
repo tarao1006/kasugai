@@ -1,6 +1,6 @@
 {
   "name": "@kasugaijs/vite",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0-rc.1",
   "description": "Vite plugin, code generation (typed client, TanStack Query, SWR), and CLI for kasugai",
   "keywords": [
     "kasugai",

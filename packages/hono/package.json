@@ -1,6 +1,6 @@
 {
   "name": "@kasugaijs/hono",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0-rc.1",
   "description": "Hono adapter for kasugai routes",
   "keywords": [
     "kasugai"

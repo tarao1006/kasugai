@@ -1,6 +1,6 @@
 {
   "name": "@kasugaijs/openapi",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0-rc.1",
   "description": "OpenAPI generation for kasugai: a @kasugaijs/vite codegen plugin and per-route spec",
   "keywords": [
     "kasugai",
