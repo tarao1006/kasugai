@@ -1,6 +1,6 @@
 {
   "name": "@kasugaijs/zod",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "description": "zod adapter for kasugai: route checks, JSON Schema conversion, and queryArray",
   "keywords": [
     "kasugai"

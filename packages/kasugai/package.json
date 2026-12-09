@@ -1,6 +1,6 @@
 {
   "name": "kasugai",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "description": "Generate a typed client, TanStack Query and SWR options, and OpenAPI from file-based API routes",
   "keywords": [
     "kasugai"

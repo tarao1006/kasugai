@@ -1,6 +1,6 @@
 {
   "name": "@kasugaijs/h3",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "description": "h3 (v2) adapter for kasugai routes",
   "keywords": [
     "kasugai"
