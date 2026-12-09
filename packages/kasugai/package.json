@@ -1,0 +1,51 @@
+{
+  "name": "kasugai",
+  "version": "0.0.0",
+  "description": "Generate a typed client, TanStack Query and SWR options, and OpenAPI from file-based API routes",
+  "keywords": [
+    "kasugai"
+  ],
+  "homepage": "https://github.com/tarao1006/kasugai#readme",
+  "bugs": {
+    "url": "https://github.com/tarao1006/kasugai/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Taiga Katarao",
+    "url": "https://github.com/tarao1006"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarao1006/kasugai.git",
+    "directory": "packages/kasugai"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/__tests__"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@kasugaijs/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./internal": {
+      "@kasugaijs/source": "./src/internal.ts",
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "dependencies": {
+    "@standard-schema/spec": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}
