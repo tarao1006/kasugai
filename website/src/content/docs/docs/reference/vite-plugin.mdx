@@ -6,6 +6,7 @@ sidebar:
 ---
 
 ```ts title="vite.config.ts"
+import { openapi } from "@kasugaijs/openapi";
 import { apiRoutes } from "@kasugaijs/vite";
 import { zodAdapter } from "@kasugaijs/zod";
 import { defineConfig } from "vite";
@@ -21,7 +22,7 @@ export default defineConfig({
       generate: {
         outDir: "../frontend/src/api",
         swr: true,
-        openapi: { info: { title: "My API", version: "1.0.0" } },
+        plugins: [openapi({ info: { title: "My API", version: "1.0.0" } })],
       },
     }),
   ],
@@ -90,9 +91,9 @@ See [URL styles](/docs/guides/rest-style-urls) for `fileNameInPath`, and [Schema
       default: "false",
       description: "Write swr.gen.ts.",
     },
-    openapi: {
-      type: "{ info; operation?; transform? }",
-      description: "Write openapi.json. See OpenAPI.",
+    plugins: {
+      type: "GeneratePlugin[]",
+      description: "More files to generate, such as openapi() from @kasugaijs/openapi. See below.",
     },
     queryKeyPrefix: {
       type: "(route) => string[]",
@@ -119,6 +120,42 @@ See [URL styles](/docs/guides/rest-style-urls) for `fileNameInPath`, and [Schema
 />
 
 Guides: [Code generation](/docs/guides/code-generation), [OpenAPI](/docs/guides/openapi), [Pagination](/docs/guides/pagination).
+
+## Generate plugins
+
+A generate plugin returns more files to write in `outDir`. It runs after the built-in outputs, each time they are generated:
+
+```ts
+import type { GeneratePlugin } from "@kasugaijs/vite";
+
+const routeList: GeneratePlugin = {
+  name: "route-list",
+  generate: ({ ir, moduleOf }) => ({
+    "routes.txt": ir.operations
+      .map((op) => `${op.method.toUpperCase()} ${op.path} ${moduleOf(op).route.meta.owner ?? ""}`)
+      .join("\n"),
+  }),
+};
+```
+
+<TypeTable
+  type={{
+    ir: {
+      type: "ApiIR",
+      description: "The operations (path, method, input and output JSON Schema, responses, pagination) and the named schemas, after exclude.",
+    },
+    moduleOf: {
+      type: "(op) => { route; exports }",
+      description: "The route object of an operation, and the other named exports of its file.",
+    },
+    schema: {
+      type: "SchemaAdapter",
+      description: "The schema option, for converting other schemas the same way.",
+    },
+  }}
+/>
+
+Two plugins, or a plugin and a built-in output, cannot write the same file name.
 
 ## virtual:api-routes
 

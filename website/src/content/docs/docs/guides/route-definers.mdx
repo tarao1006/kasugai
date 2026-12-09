@@ -113,10 +113,11 @@ export default defineMutation("posts:write", {
 The permission is also in `meta`, so the rest of your setup can read it, for example to document it in OpenAPI:
 
 ```ts title="vite.config.ts"
-openapi: {
+openapi({
   info: { title: "My API", version: "1.0.0" },
-  operation: (route) => (route.meta.requires ? { "x-permission": route.meta.requires } : {}),
-}
+  operation: (op, { route }) =>
+    route.meta.requires ? { ...op, "x-permission": route.meta.requires } : op,
+})
 ```
 
 The same shape works with any source of truth: a permissions table in the database, OAuth scopes from a token, or a policy engine. Only `check` changes.

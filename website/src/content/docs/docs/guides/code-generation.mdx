@@ -22,7 +22,7 @@ Kasugai writes plain TypeScript into `generate.outDir`. The frontend imports the
 | `client.gen.ts` | `createApiClient`, input and output types, `HTTPError`          | always written                                        |
 | `query.gen.ts`  | `createQueries`, `createMutations` for TanStack Query           | `tanstackQuery: false` to skip                        |
 | `swr.gen.ts`    | `createSWR`, `createSWRMutations`, `matchKeys` for SWR          | `swr: true` to emit                                   |
-| `openapi.json`  | OpenAPI 3.1 document                                            | set `openapi` to emit ([OpenAPI](/docs/guides/openapi)) |
+| `openapi.json`  | OpenAPI 3.1 document                                            | add `openapi()` from `@kasugaijs/openapi` ([OpenAPI](/docs/guides/openapi)) |
 
 ## When files are written
 

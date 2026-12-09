@@ -19,6 +19,7 @@ import {
 export type { Schema };
 export type Operation = {
   id: string;
+  file: string;
   segments: string[];
   path: string;
   pathParams: string[];
@@ -32,17 +33,8 @@ export type Operation = {
   responses: { status: number; schema: Schema | null }[];
   withStatus: boolean;
   queryKeyPrefix: string[];
-  openapi: OpenApiOperationPatch;
 };
 
-export type OpenApiOperationPatch = {
-  security?: Record<string, string[]>[];
-  deprecated?: boolean;
-  summary?: string;
-  description?: string;
-  tags?: string[];
-  [extension: `x-${string}`]: unknown;
-};
 export type ApiIR = {
   operations: Operation[];
   schemas: Record<string, Schema>;
@@ -54,7 +46,6 @@ export type PaginationSpec = { cursor: string; next?: string };
 export type BuildIROptions = {
   pagination?: (route: AnyRoute) => PaginationSpec | null | undefined;
   queryKeyPrefix?: (route: AnyRoute) => string[];
-  openapiOperation?: (route: AnyRoute) => OpenApiOperationPatch;
   basePath?: string;
   fileNameInPath?: boolean;
   exclude?: (route: AnyRoute, where: { path: string; file: string }) => boolean;
@@ -164,6 +155,7 @@ export function buildIR(
     }
     return {
       id: operationIdOf(entry),
+      file: entry.file,
       segments: nameSegmentsOf(entry),
       path: urlPathOf(entry, pathOptions),
       pathParams: pathParamsOf(entry),
@@ -178,7 +170,6 @@ export function buildIR(
       responses,
       withStatus,
       queryKeyPrefix: options.queryKeyPrefix?.(route) ?? [],
-      openapi: options.openapiOperation?.(route) ?? {},
     };
   });
   return { operations, schemas, unrepresentable };

@@ -1,5 +1,5 @@
+import type { ApiIR, Operation, Schema } from "@kasugaijs/vite";
 import { decodedKey, unrepresentableKey } from "kasugai/internal";
-import type { ApiIR, Operation, Schema } from "../ir.ts";
 
 export type OpenApiOperation = {
   operationId: string;
@@ -30,7 +30,7 @@ export type OpenApiDocument = {
 
 export type EmitOpenApiOptions = {
   info: OpenApiDocument["info"];
-  transform?: (doc: OpenApiDocument, ir: ApiIR) => OpenApiDocument;
+  operation?: (operation: OpenApiOperation, op: Operation) => OpenApiOperation;
 };
 
 const reasons: Record<number, string> = {
@@ -141,7 +141,6 @@ const operationOf = (
               : { next: op.pagination.next }),
           },
         }),
-    ...op.openapi,
   };
 };
 
@@ -153,7 +152,10 @@ export function emitOpenApi(
   for (const op of ir.operations) {
     paths[op.path] = {
       ...paths[op.path],
-      [op.method]: operationOf(op, ir.schemas),
+      [op.method]:
+        options.operation === undefined
+          ? operationOf(op, ir.schemas)
+          : options.operation(operationOf(op, ir.schemas), op),
     };
   }
   const doc: OpenApiDocument = {
@@ -162,8 +164,7 @@ export function emitOpenApi(
     paths,
     components: { schemas: { ...ir.schemas } },
   };
-  const clean = withoutMarkers(doc);
-  return options.transform === undefined ? clean : options.transform(clean, ir);
+  return withoutMarkers(doc);
 }
 
 const isDocument = (v: unknown): v is OpenApiDocument =>

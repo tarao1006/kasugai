@@ -16,24 +16,37 @@ import {
 import type { Plugin, ViteDevServer } from "vite";
 import { createServer } from "vite";
 import { type EmitClientOptions, emitClient } from "./codegen/emit/client.ts";
-import {
-  type EmitOpenApiOptions,
-  emitOpenApi,
-} from "./codegen/emit/openapi.ts";
 import { emitSwr } from "./codegen/emit/swr.ts";
 import {
+  type ApiIR,
   buildIR,
-  type OpenApiOperationPatch,
+  type Operation,
   type PaginationSpec,
 } from "./codegen/ir.ts";
 
-export type { PaginationSpec };
+export type { ApiIR, Operation, PaginationSpec };
+export type { Schema } from "./codegen/ir.ts";
 
 export type { CheckLevel, RuleLevels };
 export type CheckOptions = {
   dev?: CheckLevel;
   build?: CheckLevel;
   rules?: RuleLevels;
+};
+export type RouteModule = {
+  route: AnyRoute;
+  exports: Readonly<Record<string, unknown>>;
+};
+export type GenerateContext = {
+  ir: ApiIR;
+  schema: SchemaAdapter;
+  moduleOf: (op: Operation) => RouteModule;
+};
+export type GeneratePlugin = {
+  name: string;
+  generate: (
+    context: GenerateContext,
+  ) => Record<string, string> | Promise<Record<string, string>>;
 };
 export type GenerateOptions = {
   outDir: string;
@@ -42,9 +55,7 @@ export type GenerateOptions = {
   client?: EmitClientOptions;
   tanstackQuery?: boolean;
   swr?: boolean;
-  openapi?: EmitOpenApiOptions & {
-    operation?: (route: AnyRoute) => OpenApiOperationPatch;
-  };
+  plugins?: GeneratePlugin[];
   exclude?: (route: AnyRoute, where: { path: string; file: string }) => boolean;
   dev?: boolean;
 };
@@ -86,13 +97,29 @@ const isModules = (
 ): value is Record<string, Record<string, unknown>> =>
   isObject(value) && Object.values(value).every(isObject);
 
-export async function loadTable(server: ViteDevServer): Promise<RouteEntry[]> {
+export async function loadRoutes(server: ViteDevServer): Promise<{
+  table: RouteEntry[];
+  exportsOf: (file: string) => Readonly<Record<string, unknown>>;
+}> {
   const mod: Record<string, unknown> = await server.ssrLoadModule(virtualId);
   const { modules, prefix } = mod;
   if (typeof prefix !== "string" || !isModules(modules)) {
     throw new Error(`api-routes: ${virtualId} has an unexpected shape`);
   }
-  return routeTableFromModules(modules, prefix);
+  const byFile = new Map(
+    Object.entries(modules).map(([file, { default: _, ...rest }]) => [
+      file.startsWith(prefix) ? file.slice(prefix.length) : file,
+      rest,
+    ]),
+  );
+  return {
+    table: routeTableFromModules(modules, prefix),
+    exportsOf: (file) => byFile.get(file) ?? {},
+  };
+}
+
+export async function loadTable(server: ViteDevServer): Promise<RouteEntry[]> {
+  return (await loadRoutes(server)).table;
 }
 
 export async function renderFiles(
@@ -103,25 +130,49 @@ export async function renderFiles(
   if (generate === undefined) {
     throw new Error("api-routes: the generate option is missing");
   }
-  const ir = buildIR(await loadTable(server), options.schema, {
+  const { table, exportsOf } = await loadRoutes(server);
+  const ir = buildIR(table, options.schema, {
     basePath: routesOptions(options).basePath,
     fileNameInPath: routesOptions(options).fileNameInPath,
     queryKeyPrefix: generate.queryKeyPrefix,
     pagination: generate.pagination,
-    openapiOperation: generate.openapi?.operation,
     exclude: generate.exclude,
   });
   const { client, query } = emitClient(ir, generate.client);
-  return {
+  const files: Record<string, string> = {
     "client.gen.ts": client,
     ...(generate.tanstackQuery === false ? {} : { "query.gen.ts": query }),
     ...(generate.swr === true ? { "swr.gen.ts": emitSwr(ir) } : {}),
-    ...(generate.openapi === undefined
-      ? {}
-      : {
-          "openapi.json": `${JSON.stringify(emitOpenApi(ir, generate.openapi), null, 2)}\n`,
-        }),
   };
+  const routeByFile = new Map(table.map((entry) => [entry.file, entry.route]));
+  const context: GenerateContext = {
+    ir,
+    schema: options.schema,
+    moduleOf: (op) => {
+      const route = routeByFile.get(op.file);
+      if (route === undefined) {
+        throw new Error(`api-routes: no route module for ${op.file}`);
+      }
+      return { route, exports: exportsOf(op.file) };
+    },
+  };
+  const owners = new Map(
+    Object.keys(files).map((name) => [name, "api-routes"]),
+  );
+  for (const plugin of generate.plugins ?? []) {
+    // oxlint-disable-next-line no-await-in-loop
+    for (const [name, text] of Object.entries(await plugin.generate(context))) {
+      const owner = owners.get(name);
+      if (owner !== undefined) {
+        throw new Error(
+          `api-routes: ${plugin.name} and ${owner} both generate ${name}`,
+        );
+      }
+      owners.set(name, plugin.name);
+      files[name] = text;
+    }
+  }
+  return files;
 }
 
 export type GenerateResult = {

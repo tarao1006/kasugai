@@ -1,19 +1,28 @@
 ---
 title: OpenAPI
-description: Emit an OpenAPI 3.1 document from your routes, and adjust it per route or as a whole.
+description: Emit an OpenAPI 3.1 document from your routes, and add descriptions per route or for the whole API.
 sidebar:
   order: 9
 ---
 
-Set `generate.openapi` to write `openapi.json` next to the client. The document is built from the same schemas, so it never drifts from what the server validates.
+`@kasugaijs/openapi` writes `openapi.json` next to the client. The document is built from the same schemas, so it never drifts from what the server validates.
+
+```sh
+pnpm add -D @kasugaijs/openapi
+```
+
+Add it to `generate.plugins`:
 
 ```ts title="vite.config.ts"
-generate: {
-  outDir: "../frontend/src/api",
-  openapi: {
-    info: { title: "My API", version: "1.0.0" },
+import { openapi } from "@kasugaijs/openapi";
+
+apiRoutes({
+  schema: zodAdapter,
+  generate: {
+    outDir: "../frontend/src/api",
+    plugins: [openapi({ info: { title: "My API", version: "1.0.0" } })],
   },
-}
+});
 ```
 
 ## What a route becomes
@@ -66,27 +75,68 @@ export default r.query({
 - [Stream routes](/docs/guides/streaming) respond with `text/event-stream`. OpenAPI 3.1 has no field for the schema of one event, so it is under `x-stream-item`.
 - Schemas registered with an `id` become `components.schemas` and are referenced with `$ref` ([Named types](/docs/guides/code-generation#named-types)).
 
-## Per-route changes
+## Describing a route
 
-`operation` returns fields to merge into each route's operation. It receives the route, so it can read `meta`:
+Export a `spec` from the route file to add what the schemas cannot say: a summary, tags, security, and the error responses the handler may send.
+
+```ts title="src/routes/posts/updatePost.ts"
+import { spec } from "@kasugaijs/openapi";
+
+const updatePost = r.mutation({
+  method: "put",
+  input: Post,
+  output: { 200: Post, 201: Post },
+  handler: async ({ ctx, input }) => {
+    // ...
+  },
+});
+export default updatePost;
+
+export const openapi = spec(updatePost, {
+  summary: "Create or replace a post",
+  tags: ["posts"],
+  responses: {
+    200: { description: "Replaced the post" },
+    201: { description: "Created the post" },
+    404: { description: "No post with this id" },
+    409: { description: "Someone else edited the post first" },
+  },
+});
+```
+
+- The keys of `responses` are type-checked against the route. Success statuses (2xx, 3xx) must be ones the route responds with: the keys of a status `output`, or the route's single status. Error statuses (4xx, 5xx) can be any, and need a `description`.
+- A response is merged into the generated one, so the schema under `content` stays unless you give your own. Error responses have no generated schema; give `content` if the body is worth documenting.
+- `summary`, `description`, `tags`, `security`, `deprecated`, `externalDocs` and `x-` extensions replace the generated value.
+- Parameters, the request body and examples come from the schemas. Describe fields and give examples there, with `.describe()` or `.meta()` in Zod, so the client sees them too.
+
+When an object is not enough, pass a function. It receives the generated operation and returns the one to write:
+
+```ts
+export const openapi = spec(updatePost, (op) => ({ ...op, deprecated: true }));
+```
+
+The export name does not matter, but a route file can have only one `spec`, and it must be for the file's default export.
+
+## Changes to every route
+
+`operation` runs on each operation before the route's `spec`. It receives the generated operation and the route, so it can read `meta`:
 
 ```ts title="vite.config.ts"
-openapi: {
+openapi({
   info: { title: "My API", version: "1.0.0" },
   // Public routes opt out of the default security requirement below.
-  operation: (route) => (route.meta.public ? { security: [] } : {}),
-}
+  operation: (op, { route }) => (route.meta.public ? { ...op, security: [] } : op),
+});
 ```
 
 ## Document-wide changes
 
-`transform` receives the finished document and returns the one to write. Use it for anything that is not about a single route: security schemes, servers, extra tags.
+`document` receives the finished document and returns the one to write. Use it for anything that is not about a single route: security schemes, servers, extra tags.
 
 ```ts title="vite.config.ts"
-openapi: {
+openapi({
   info: { title: "My API", version: "1.0.0" },
-  operation: (route) => (route.meta.public ? { security: [] } : {}),
-  transform: (doc) => {
+  document: (doc) => {
     doc.components.securitySchemes = {
       bearer: { type: "http", scheme: "bearer" },
     };
@@ -94,7 +144,9 @@ openapi: {
     doc.servers = [{ url: "https://api.example.com" }];
     return doc;
   },
-}
+});
 ```
+
+The steps run in this order: the generated operation, `operation`, the route's `spec`, then `document` on the whole document. Set `fileName` to write somewhere other than `openapi.json` in `outDir`.
 
 Routes left out with [`exclude`](/docs/guides/code-generation#leaving-routes-out) are not in the document either.

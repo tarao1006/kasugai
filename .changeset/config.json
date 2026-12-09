@@ -2,7 +2,9 @@
   "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
   "changelog": [
     "@changesets/changelog-github",
-    { "repo": "tarao1006/kasugai" }
+    {
+      "repo": "tarao1006/kasugai"
+    }
   ],
   "commit": false,
   "fixed": [
@@ -11,6 +13,7 @@
       "@kasugaijs/express",
       "@kasugaijs/h3",
       "@kasugaijs/hono",
+      "@kasugaijs/openapi",
       "@kasugaijs/vite",
       "@kasugaijs/zod"
     ]

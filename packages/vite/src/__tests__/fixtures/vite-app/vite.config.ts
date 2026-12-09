@@ -15,11 +15,24 @@ export default defineConfig({
         swr: true,
         pagination: (route) =>
           route.meta.paged === true ? { cursor: "page" } : undefined,
-        openapi: {
-          info: { title: "vite-app", version: "0.0.0" },
-          operation: (route) =>
-            route.meta.public === true ? { security: [] } : {},
-        },
+        plugins: [
+          {
+            name: "operations",
+            generate: ({ ir, moduleOf }) => ({
+              "operations.json": `${JSON.stringify(
+                ir.operations.map((op) => ({
+                  path: op.path,
+                  method: op.method,
+                  pagination: op.pagination,
+                  public: moduleOf(op).route.meta.public === true,
+                  exports: Object.keys(moduleOf(op).exports),
+                })),
+                null,
+                2,
+              )}\n`,
+            }),
+          },
+        ],
         exclude: (_route, { path }) => path.startsWith("/v1/internal/"),
       },
     }),

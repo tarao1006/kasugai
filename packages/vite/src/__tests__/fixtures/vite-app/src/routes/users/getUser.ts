@@ -9,3 +9,5 @@ export default r.query({
   output: z.object({ id: z.string(), name: z.string() }),
   handler: async ({ input }) => ({ id: input.id, name: defaultName }),
 });
+
+export const note = "named exports reach generate.plugins";

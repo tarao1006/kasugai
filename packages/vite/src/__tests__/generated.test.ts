@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { zodAdapter } from "@kasugaijs/zod";
 import type { RouteEntry } from "kasugai";
 import { describe, expect, it } from "vitest";
-import { buildIR, emitClient, emitOpenApi, emitSwr } from "../internal.ts";
+import { buildIR, emitClient, emitSwr } from "../internal.ts";
 import { routes } from "./fixtures/routes.ts";
 
 const storedGenerated = async (
@@ -39,7 +39,6 @@ describe("generated files", () => {
       "client.gen.ts": client,
       "query.gen.ts": query,
       "swr.gen.ts": emitSwr(ir),
-      "openapi.json": `${JSON.stringify(emitOpenApi(ir, { info: { title: "servers", version: "0.0.0" } }), null, 2)}\n`,
     };
     expect(await storedGenerated("servers", files)).toStrictEqual(files);
   });

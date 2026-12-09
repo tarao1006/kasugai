@@ -39,6 +39,22 @@ const waitFor = async (f: () => Promise<boolean>) => {
   }
   return false;
 };
+const operations = async (): Promise<
+  Record<
+    string,
+    { pagination: unknown; public: boolean; exports: string[] } | undefined
+  >
+> =>
+  Object.fromEntries(
+    (
+      JSON.parse(await readFile(`${out}operations.json`, "utf8")) as {
+        path: string;
+        pagination: unknown;
+        public: boolean;
+        exports: string[];
+      }[]
+    ).map((op) => [op.path, op]),
+  );
 const clientHas = async (name: string) =>
   (await readFile(`${out}client.gen.ts`, "utf8")).includes(name);
 
@@ -72,29 +88,35 @@ describe("kasugai commands", () => {
   });
   it("gen: writes files and skips unchanged ones", () => {
     expect(kasugai("gen")[1]).toContain(
-      "Wrote: client.gen.ts, query.gen.ts, swr.gen.ts, openapi.json",
+      "Wrote: client.gen.ts, query.gen.ts, swr.gen.ts, operations.json",
     );
     expect(kasugai("gen")[1]).toMatch(/^Wrote: none/);
   });
-  it("gen: applies generate.openapi.operation to openapi.json", async () => {
-    const doc = JSON.parse(await readFile(`${out}openapi.json`, "utf8"));
-    expect(doc.paths["/v1/users/getUser"].get.security).toStrictEqual([]);
-    expect(doc.paths["/v1/users/listUsers"].get.security).toBeUndefined();
-  });
-  it("gen: applies generate.pagination to the query options and openapi.json", async () => {
-    const doc = JSON.parse(await readFile(`${out}openapi.json`, "utf8"));
-    expect(doc.paths["/v1/users/listUsers"].get["x-pagination"]).toStrictEqual({
-      cursor: "page",
+  it("gen: passes each operation's route and named exports to generate.plugins", async () => {
+    const ops = await operations();
+    expect(ops["/v1/users/getUser"]).toMatchObject({
+      public: true,
+      exports: ["note"],
     });
-    expect(doc.paths["/v1/users/getUser"].get["x-pagination"]).toBeUndefined();
+    expect(ops["/v1/users/listUsers"]).toMatchObject({
+      public: false,
+      exports: [],
+    });
+  });
+  it("gen: applies generate.pagination to the query options and the IR", async () => {
+    const ops = await operations();
+    expect(ops["/v1/users/listUsers"]?.pagination).toStrictEqual({
+      cursor: "page",
+      next: null,
+    });
+    expect(ops["/v1/users/getUser"]?.pagination).toBeNull();
     const query = await readFile(`${out}query.gen.ts`, "utf8");
     expect(query).toContain(
       'api.users.listUsers(pageParam === undefined ? input : { ...input, ["page"]: pageParam })',
     );
   });
   it("gen: prefixes URLs with basePath and leaves out excluded routes", async () => {
-    const doc = JSON.parse(await readFile(`${out}openapi.json`, "utf8"));
-    expect(Object.keys(doc.paths).toSorted()).toStrictEqual([
+    expect(Object.keys(await operations()).toSorted()).toStrictEqual([
       "/v1/users/getUser",
       "/v1/users/listUsers",
       "/v1/users/searchUsers",
