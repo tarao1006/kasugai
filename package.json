@@ -9,7 +9,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --max-warnings=0",
-    "release": "pnpm build && changeset publish",
+    "release": "pnpm build && changeset publish --stage",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
