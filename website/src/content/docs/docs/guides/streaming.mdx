@@ -1,0 +1,82 @@
+---
+title: Streaming
+description: Send a sequence of values with Server-Sent Events, and read them with for await, TanStack Query or SWR.
+sidebar:
+  order: 8
+---
+
+A stream route's handler is an async generator. Each value it yields is validated against `output` and sent as one Server-Sent Event.
+
+```ts title="src/routes/chat/complete.ts"
+export default r.stream({
+  method: "post",
+  input: z.object({ prompt: z.string() }),
+  output: z.object({ delta: z.string() }), // the shape of one event
+  handler: async function* ({ input }) {
+    for await (const delta of llm(input.prompt)) yield { delta };
+  },
+});
+```
+
+On the wire, it is a plain `text/event-stream` response:
+
+```http title="Response"
+HTTP/1.1 200 OK
+content-type: text/event-stream; charset=utf-8
+cache-control: no-cache
+x-accel-buffering: no
+
+data: {"delta":"hello"}
+
+data: {"delta":"kasugai"}
+
+data: {"delta":"world"}
+
+```
+
+## Reading a stream
+
+<CodeGroup titles={["for await", "TanStack Query", "SWR"]}>
+
+```tsx
+const controller = new AbortController();
+
+for await (const chunk of api.chat.complete({ prompt }, { signal: controller.signal })) {
+  render(chunk.delta);
+}
+```
+
+```tsx
+// data is the events received so far, as an array (experimental_streamedQuery)
+const { data = [] } = useQuery(queries.chat.complete({ prompt }));
+const text = data.map((chunk) => chunk.delta).join("");
+```
+
+```tsx
+import useSWRSubscription from "swr/subscription";
+
+// data is the latest event
+const { key, subscribe } = swr.chat.complete({ prompt });
+const { data } = useSWRSubscription(key, subscribe);
+```
+
+</CodeGroup>
+
+## Stopping and errors
+
+- When the client stops reading, with `break` or the `signal`, the server's generator is returned and stops too, so the model call or database cursor behind it is released.
+- An error before the first event is an ordinary error response, and the client throws `HTTPError`.
+- An error after the first event cannot change the status any more. The server sends `event: error` and closes the stream, and the client throws `StreamError`:
+
+```ts
+import { HTTPError, StreamError } from "./api/client.gen.ts";
+
+try {
+  for await (const chunk of api.chat.complete({ prompt })) render(chunk.delta);
+} catch (e) {
+  if (e instanceof StreamError) showRetry();
+  else throw e;
+}
+```
+
+WebSocket is out of scope. For two-way traffic, receive with a stream and send with mutations.

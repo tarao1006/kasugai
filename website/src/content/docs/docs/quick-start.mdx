@@ -1,0 +1,225 @@
+---
+title: Quick start
+description: Define a router, add a route, serve it with Hono and call it from the frontend.
+sidebar:
+  order: 3
+---
+
+This page builds the smallest working setup: one route, served by Hono, called from a typed client. It assumes you have [installed](/docs/installation) the packages.
+
+When you are done, the project looks like this:
+
+<FileTree>
+
+- server/
+  - src/
+    - routes/
+      - users/
+        - getUser.ts
+    - env.d.ts
+    - router.ts
+    - server.ts
+  - vite.config.ts
+- frontend/
+  - src/
+    - api/
+      - client.gen.ts
+      - query.gen.ts
+
+</FileTree>
+
+<Steps>
+<Step>
+
+## Create a router
+
+The router fixes two types for every route made with it: the `ctx` that handlers receive, and the `meta` that each route may carry.
+
+```ts title="server/src/router.ts"
+import { createRouter } from "kasugai";
+
+export const r = createRouter()
+  .context<{ db: Database }>()
+  .meta<{ public?: boolean }>();
+```
+
+`ctx` is whatever your server puts there for each request: a database client, the signed-in user, a logger. `meta` is free-form data that your own code reads later, for example to decide which routes need authentication.
+
+</Step>
+<Step>
+
+## Add a route
+
+Each file in `src/routes` default-exports one route. The file path becomes the URL: `src/routes/users/getUser.ts` is served at `GET /api/users/getUser`.
+
+```ts title="server/src/routes/users/getUser.ts"
+import { z } from "zod";
+import { r } from "../../router.ts";
+
+export default r.query({
+  method: "get",
+  input: z.object({ id: z.string() }),
+  output: z.object({ id: z.string(), name: z.string() }),
+  handler: async ({ ctx, input }) => ctx.db.users.find(input.id),
+});
+```
+
+- `r.query` is for reads, `r.mutation` for writes, and `r.stream` for [Server-Sent Events](/docs/guides/streaming). See [Defining routes](/docs/guides/routes) for the differences.
+- `input` validates the request. Inside the handler, `input` is already parsed and typed as `{ id: string }`.
+- `output` validates what the handler returns before it is sent, and it is the type the frontend receives.
+
+</Step>
+<Step>
+
+## Configure Vite
+
+Add the plugin to the server's Vite config. `schema` tells Kasugai how to read your schemas, and `generate.outDir` is where the frontend files are written.
+
+```ts title="server/vite.config.ts"
+import { apiRoutes } from "@kasugaijs/vite";
+import { zodAdapter } from "@kasugaijs/zod";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [
+    apiRoutes({
+      schema: zodAdapter,
+      generate: { outDir: "../frontend/src/api" },
+    }),
+  ],
+});
+```
+
+All options are listed in the [Vite plugin reference](/docs/reference/vite-plugin).
+
+<Aside type="caution">
+  Every `.ts` file in `src/routes` must default-export a route. Tests and their helpers are skipped when they end in `.test.ts` or sit in a `__tests__` directory. Keep other helpers outside the directory, or name them so that `ignore` skips them, for example `ignore: ["**/*.test.ts", "**/__tests__/**", "**/_*.ts"]`.
+</Aside>
+
+</Step>
+<Step>
+
+## Serve the routes
+
+The plugin exposes the routes as the virtual module `virtual:api-routes`. Register them on a Hono app together with the router that created them.
+
+```ts title="server/src/server.ts"
+import { registerRoutes } from "@kasugaijs/hono";
+import { Hono } from "hono";
+import { routes } from "virtual:api-routes";
+import { r } from "./router.ts";
+
+const app = new Hono<{ Variables: { db: Database } }>();
+
+app.use("/api/*", async (c, next) => {
+  c.set("db", db);
+  await next();
+});
+registerRoutes(app, r, routes);
+
+export default app;
+```
+
+With Hono, `ctx` is `c.var`: set it in your own middleware, and make the app's `Variables` match the router's context type. Only routes made with `r` are registered, and Kasugai throws at startup if none match.
+
+For TypeScript to see `virtual:api-routes`, add its types once:
+
+```ts title="server/src/env.d.ts"
+/// <reference types="@kasugaijs/vite/client" />
+```
+
+Or add `"@kasugaijs/vite/client"` to `compilerOptions.types` in `tsconfig.json`.
+
+</Step>
+<Step>
+
+## Try it
+
+Start the dev server. The plugin checks the routes and writes the generated files as soon as it starts, and again whenever a route changes.
+
+```sh
+curl "http://localhost:5173/api/users/getUser?id=1"
+# 200 {"id":"1","name":"Ada"}
+```
+
+A request that does not match the input schema never reaches the handler. Kasugai answers with `400` and the schema library's issues:
+
+```sh
+curl "http://localhost:5173/api/users/getUser"
+```
+
+```json
+{
+  "data": {},
+  "error": [
+    {
+      "expected": "string",
+      "code": "invalid_type",
+      "path": ["id"],
+      "message": "Invalid input: expected string, received undefined"
+    }
+  ],
+  "success": false
+}
+```
+
+</Step>
+<Step>
+
+## Call it from the frontend
+
+The frontend imports the generated files, not the server. `createApiClient` takes the server's origin; `""` means the same origin.
+
+```ts title="frontend/src/api.ts"
+import { createApiClient } from "./api/client.gen.ts";
+import { createQueries } from "./api/query.gen.ts";
+
+export const api = createApiClient({ baseUrl: "" });
+export const queries = createQueries(api);
+```
+
+Then call routes as functions, or hand them to your data-fetching library:
+
+<CodeGroup titles={["fetch", "TanStack Query", "SWR"]}>
+
+```ts
+const user = await api.users.getUser({ id: "1" });
+//    ^? { id: string; name: string }
+```
+
+```tsx
+import { useQuery } from "@tanstack/react-query";
+
+function UserName({ id }: { id: string }) {
+  const { data } = useQuery(queries.users.getUser({ id }));
+  return <span>{data?.name}</span>;
+}
+```
+
+```tsx
+// generate: { outDir: "../frontend/src/api", swr: true }
+import useSWR from "swr";
+import { createSWR } from "./api/swr.gen.ts";
+
+const swr = createSWR(api);
+
+function UserName({ id }: { id: string }) {
+  const { key, fetcher } = swr.users.getUser({ id });
+  const { data } = useSWR(key, fetcher);
+  return <span>{data?.name}</span>;
+}
+```
+
+</CodeGroup>
+
+Renaming a field in the route's `output` changes the generated type, so the type checker points at every frontend call site that still uses the old name.
+
+</Step>
+</Steps>
+
+## Next steps
+
+<CardGrid>
+  <Card title="Defining routes" href="/docs/guides/routes">Queries, mutations, streams, validation and errors.</Card>
+  <Card title="Code generation" href="/docs/guides/code-generation">What is generated and how to shape it.</Card>
+</CardGrid>

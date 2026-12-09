@@ -1,0 +1,136 @@
+---
+title: SWR
+description: Use the generated keys and fetchers with SWR's hooks.
+sidebar:
+  order: 7
+---
+
+`swr.gen.ts` gives every route a key and a function for SWR: a fetcher for queries, a `getKey` and fetcher for [paginated queries](/docs/guides/pagination), a `subscribe` for [streams](/docs/guides/streaming), and a mutation fetcher for mutations. It does not import `swr`, so it works with whichever version you install.
+
+## Setup
+
+Turn it on in the server's Vite config:
+
+```ts title="vite.config.ts"
+generate: {
+  outDir: "../frontend/src/api",
+  swr: true,
+  tanstackQuery: false, // if you do not use TanStack Query
+}
+```
+
+Then create the client and the helpers once:
+
+```ts title="src/api.ts"
+import { createApiClient } from "./api/client.gen.ts";
+import { createSWR, createSWRMutations } from "./api/swr.gen.ts";
+
+export const api = createApiClient({ baseUrl: "" });
+export const swr = createSWR(api);
+export const swrMutations = createSWRMutations(api);
+```
+
+## Queries
+
+`swr.<path>(input)` returns `{ key, fetcher }`:
+
+```tsx
+import useSWR from "swr";
+
+function UserName({ id }: { id: string }) {
+  const { key, fetcher } = swr.users.getUser({ id });
+  const { data, isLoading } = useSWR(key, fetcher);
+  if (isLoading) return <Spinner />;
+  return <span>{data?.name}</span>;
+}
+```
+
+The key is an array that starts with the route's path segments and ends with the input, such as `["users", "getUser", { id: "1" }]`. Pass `null` instead of the key to wait, and SWR's options as the third argument:
+
+```ts
+const { key, fetcher } = swr.users.getUser({ id });
+useSWR(id === "" ? null : key, fetcher, { revalidateOnFocus: false });
+```
+
+## Mutations
+
+`swrMutations.<path>()` returns `{ key, fetcher }` for `useSWRMutation`. `trigger` takes the route's input:
+
+```tsx
+import useSWRMutation from "swr/mutation";
+
+function NewPost() {
+  const { key, fetcher } = swrMutations.posts.createPost();
+  const { trigger, isMutating } = useSWRMutation(key, fetcher);
+  return (
+    <button disabled={isMutating} onClick={() => trigger({ title: "Hello" })}>
+      Post
+    </button>
+  );
+}
+```
+
+## Revalidating
+
+To refresh data after a change, pass a key to `mutate`. `matchKeys(prefix)` from `swr.gen.ts` builds a filter that matches every key starting with the prefix:
+
+```ts
+import { useSWRConfig } from "swr";
+import { matchKeys } from "./api/swr.gen.ts";
+
+const { mutate } = useSWRConfig();
+
+// one user
+await mutate(swr.users.getUser({ id: "1" }).key);
+// every route under src/routes/posts
+await mutate(matchKeys(["posts"]));
+```
+
+## Pagination and streams
+
+```tsx
+import useSWRInfinite from "swr/infinite";
+import useSWRSubscription from "swr/subscription";
+
+const list = swr.posts.listPosts({});
+const posts = useSWRInfinite(list.getKey, list.fetcher);
+
+const chat = swr.chat.complete({ prompt });
+const { data: latest } = useSWRSubscription(chat.key, chat.subscribe);
+```
+
+`useSWRSubscription` gives the latest event. See [Pagination](/docs/guides/pagination) and [Streaming](/docs/guides/streaming) for the details.
+
+## Errors
+
+A failed request rejects with [`HTTPError`](/docs/frontend/client#errors), so `error` is an `HTTPError` with the status and the response. To retry only server errors, set `onErrorRetry` globally:
+
+```tsx
+import { SWRConfig } from "swr";
+import { HTTPError } from "./api/client.gen.ts";
+
+<SWRConfig
+  value={{
+    onErrorRetry: (error, _key, _config, revalidate, { retryCount }) => {
+      if (error instanceof HTTPError && error.status < 500) return;
+      if (retryCount >= 3) return;
+      setTimeout(() => revalidate({ retryCount }), 5000);
+    },
+  }}
+>
+  <App />
+</SWRConfig>;
+```
+
+## Per-user caches
+
+With [`queryKeyPrefix`](/docs/guides/code-generation#separate-caches-per-user), `createSWR` takes a second argument, and the keys of the routes you chose start with its values:
+
+```ts
+const swr = createSWR(api, { userId: session.userId });
+
+swr.posts.listPosts({}).getKey(0, null);
+// ["u_1", "posts", "listPosts", { cursor: undefined }]
+```
+
+Create `swr` where the session is known, and create it again when the user changes. `matchKeys([session.userId, "posts"])` then revalidates that user's posts.

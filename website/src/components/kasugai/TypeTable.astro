@@ -1,0 +1,60 @@
+---
+interface Field {
+  type: string;
+  description?: string;
+  default?: string;
+  required?: boolean;
+}
+
+interface Props {
+  type: Record<string, Field>;
+}
+
+const { type } = Astro.props;
+---
+
+<div class="nb-table-scroll">
+  <table class="w-full table-fixed">
+    <colgroup>
+      <col class="w-[38%]" />
+      <col class="w-[40%]" />
+      <col class="w-[22%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Option</th>
+        <th>Type</th>
+        <th>Default</th>
+      </tr>
+    </thead>
+    <tbody>
+      {Object.entries(type).map(([name, field]) => (
+        <tr>
+          <td>
+            <code>{name}</code>
+            {field.required && (
+              <span class="text-muted-foreground"> (required)</span>
+            )}
+            {field.description && (
+              <p class="m-0 mt-1 text-sm text-muted-foreground">
+                {field.description}
+              </p>
+            )}
+          </td>
+          <td>
+            <code class="break-words whitespace-pre-wrap">{field.type}</code>
+          </td>
+          <td>
+            {field.default ? (
+              <code class="break-words whitespace-pre-wrap">
+                {field.default}
+              </code>
+            ) : (
+              "—"
+            )}
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

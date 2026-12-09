@@ -1,0 +1,143 @@
+---
+title: Schema checks
+description: Kasugai checks every route's schemas against what HTTP can carry, and reports the ones a real request or response would never match.
+sidebar:
+  order: 2
+---
+
+A schema can type-check and still never match a real request. A query string carries only text, JSON has no `Date`, and a key sent once arrives without an array around it. Kasugai checks every route's schemas against what actually travels over HTTP, so these mistakes show up while you write the route, not when a request fails.
+
+## When the checks run
+
+- **Dev server**: when it starts and whenever a route changes. Issues are logged as warnings.
+- **`vite build`**: issues fail the build.
+- **[`kasugai check`](/docs/reference/cli#kasugai-check)**: exits with `1` when there are issues, for CI.
+
+```txt
+$ kasugai check
+2 issue(s) in 7 route(s)
+posts/getPost.ts: output.createdAt (not-json)
+  JSON cannot carry a Date. Use a codec to a JSON type. See .../schema-checks#not-json
+posts/searchPosts.ts: input.page (not-string)
+  Query, form and path inputs arrive as text, and this field accepts number, never a string. ...
+```
+
+Each issue names the file, the place in the schema and the rule, and links to the rule below.
+
+## What travels where
+
+| Where                    | What travels                                | Rules                              |
+| ------------------------ | ------------------------------------------- | ---------------------------------- |
+| Query string, path, form | Text, flat. A repeated key becomes an array | `not-string`, `array`, `nested`    |
+| JSON body input, output  | JSON values                                 | `not-json`                         |
+
+Kasugai looks at the wire side of each schema: what a request must contain for the input, and what the response contains for the output. The examples below use these codecs:
+
+```ts
+const intString = z.codec(z.string().regex(/^-?\d+$/), z.int(), {
+  decode: Number,
+  encode: String,
+});
+
+const isoDate = z.codec(z.iso.datetime(), z.date(), {
+  decode: (s) => new Date(s),
+  encode: (d) => d.toISOString(),
+});
+```
+
+## Rules
+
+The three rules for text inputs apply to a field that accepts no string, and each reports one cause. A field with two causes, such as `z.union([z.number(), z.object({...})])`, gets one issue from each rule.
+
+### not-string
+
+A field of a query, path or form input has a type a string never matches: a number, a boolean, `null`, a number literal or an enum of numbers, or a type JSON Schema cannot describe such as `z.date()`.
+
+```ts
+// Reported
+input: z.object({ page: z.int(), active: z.boolean(), level: z.enum({ Low: 1, High: 2 }) }),
+
+// Fixed
+input: z.object({ page: intString, active: z.stringbool(), level: z.enum(["low", "high"]) }),
+```
+
+The handler still gets a number and a boolean, and the [generated client](/docs/frontend/client) takes them too, so callers pass `page: 2`. A union passes when one member takes a string, such as `z.union([z.literal("all"), intString])`. The rule also reports an array whose items take no string, as `input.ids[]`, because a repeated key arrives as an array of strings.
+
+### array
+
+A field accepts only an array. A key sent once arrives as a single value, not an array of one. `queryArray` from `@kasugaijs/zod` accepts one value or several and always gives the handler an array, for files in a form too:
+
+```ts
+// Reported
+input: z.object({ tags: z.array(z.string()), photos: z.array(z.file()) }),
+
+// Fixed
+input: z.object({ tags: queryArray(z.string()), photos: queryArray(z.file().max(5_000_000)) }),
+```
+
+### nested
+
+A field is an object or a record. Query strings and forms are flat, so it never arrives. Flatten it into separate fields, or read the input from a JSON body:
+
+```ts
+// Reported
+input: z.object({ filter: z.object({ status: z.string(), owner: z.string() }) }),
+
+// Fixed
+input: z.object({ status: z.string(), owner: z.string() }),
+```
+
+### not-json
+
+An output or a JSON body input has a type JSON cannot carry: `Date`, `bigint`, `Map`, `Set` or a file. Use a codec between a JSON type and the value your code works with:
+
+```ts
+// Reported
+output: z.object({ createdAt: z.date() }),
+
+// Fixed: the handler returns a Date, and the response carries an ISO string
+output: z.object({ createdAt: isoDate }),
+```
+
+In a JSON body input, a union passes when one member can be JSON, and `z.coerce` and `z.custom` pass because they can accept JSON values.
+
+### path-param
+
+A `[param]` directory has no field of the same name in the input schema. The field itself follows the text rules even in a route that reads a JSON body, because its value comes from the URL.
+
+## Turning rules down
+
+`check.rules` in the [Vite plugin](/docs/reference/vite-plugin) sets each rule to `"error"`, `"warn"` or `"off"`, like ESLint's `rules`. A rule without a setting follows `check.dev` in the dev server and `check.build` in a build; `kasugai check` treats it as `"error"`, and only errors make it exit with `1`.
+
+```ts title="vite.config.ts"
+apiRoutes({
+  schema: zodAdapter,
+  check: {
+    dev: "warn",
+    build: "error",
+    rules: { nested: "off", array: "warn" },
+  },
+});
+```
+
+A rule set to `"off"` is off for every route. To accept one schema the checks get wrong, declare its wire type instead, as below.
+
+## Reported, but correct
+
+The checks report only what a schema clearly rules out. A schema that does not say what it accepts, such as `z.any()`, `z.unknown()` or `z.custom()`, passes, as does a transform that starts from a string:
+
+```ts
+z.string().transform(Number).pipe(z.number()) // passes: the wire side is a string
+```
+
+Some schemas convert text themselves but describe the wire side as something else. Zod describes `z.preprocess(fn, z.number())` as a number, so in a query it is reported although it works. Declare the wire type in the schema's JSON Schema, and the check passes:
+
+```ts
+const page = z.preprocess((v) => Number(v), z.number()).meta({ type: "string" });
+```
+
+The declaration also corrects the [generated client](/docs/frontend/client) and the [OpenAPI document](/docs/guides/openapi), which read the same JSON Schema: both now say the field is a string.
+
+## How the checks read your schemas
+
+The checks do not depend on a schema library. The schema adapter set in the Vite plugin's `schema` option converts each schema to JSON Schema, the same conversion that the client and the OpenAPI document come from, and marks the types JSON cannot carry. The rules then read only the JSON Schema. `zodAdapter` from `@kasugaijs/zod` is the adapter for Zod.

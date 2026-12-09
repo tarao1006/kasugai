@@ -1,0 +1,33 @@
+---
+/**
+ * TabsTrigger — individual tab button within a TabsList.
+ * Use `value` to match with a TabsContent of the same value.
+ */
+
+import type { HTMLAttributes } from "astro/types";
+import { cn } from "@/lib/cn";
+
+interface Props extends HTMLAttributes<"button"> {
+  /** Value matching a TabsContent. */
+  value: string;
+}
+
+const { value, class: className, ...attrs } = Astro.props;
+---
+
+<button
+  role="tab"
+  type="button"
+  data-nb-tabs-trigger
+  data-slot="tabs-trigger"
+  data-nb-value={value}
+  class={cn(
+    "shrink-0 cursor-pointer px-4 py-2 text-sm leading-6 font-medium whitespace-nowrap text-muted-foreground transition-colors",
+    "hover:text-foreground aria-selected:text-foreground",
+    "focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+    className,
+  )}
+  {...attrs}
+>
+  <slot />
+</button>

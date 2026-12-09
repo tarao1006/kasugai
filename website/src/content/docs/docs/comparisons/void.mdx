@@ -1,0 +1,84 @@
+---
+title: Void
+description: How Kasugai differs from Void, the full-stack framework built for Cloudflare.
+sidebar:
+  order: 8
+---
+
+[Void](https://void.cloud) and Kasugai look alike at first: both put API routes in files, validate them with Standard Schema, run them on Hono and build on Vite. They differ in how much they decide for you.
+
+**Void is an opinionated full-stack framework.** It is built around Cloudflare Workers, chooses the database layer (Drizzle on D1, Postgres or MySQL), authentication (better-auth), and how you deploy, and adds pages, queues, cron, storage, AI and email on top. You get all of it working together, in exchange for building on its choices.
+
+**Kasugai is an unopinionated library for the API boundary only.** It does routing, context and validation, and generates what the frontend needs. The runtime, database, auth and hosting stay yours to choose, and the parts you add are [plain functions](/docs/guides/route-definers).
+
+## At a glance
+
+|                          | Kasugai                                                        | Void                                                                       |
+| ------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Scope                    | API routes and their client                                    | Full-stack app: pages, data, auth, jobs, deploy                            |
+| Runtime                  | Anywhere Hono runs                                             | Cloudflare Workers; Node.js, Bun or Deno without Cloudflare's services    |
+| Database, auth           | Your choice                                                    | Drizzle, better-auth (built in)                                            |
+| Route definition         | `export default r.query({ method, input, output, handler })`   | `export const GET = defineHandler.withValidator({ query })(handler)`       |
+| Output schema            | Declared, validated before sending                             | Inferred from what the handler returns                                     |
+| Frontend types           | Generated as plain TypeScript                                  | Inferred: a generated route map points at the route files                  |
+| Frontend client          | Generated functions per route                                  | One typed `fetch(path, options)`                                           |
+| TanStack Query, SWR      | Generated options and keys                                     | None; its docs do not mention either                                       |
+| OpenAPI                  | Generated (3.1)                                                | None; neither the package nor its docs mention it                          |
+
+## The same route
+
+<CodeGroup titles={["Kasugai", "Void"]}>
+
+```ts  title="src/routes/users/getUser.ts"
+import { z } from "zod";
+import { r } from "../../router.ts";
+
+export default r.query({
+  method: "get",
+  input: z.object({ id: z.string() }),
+  output: z.object({ id: z.string(), name: z.string() }),
+  handler: async ({ ctx, input }) => ctx.db.users.find(input.id),
+});
+```
+
+```ts  title="routes/api/users/getUser.ts"
+import { defineHandler } from "void";
+import { z } from "zod";
+
+export const GET = defineHandler.withValidator({
+  query: z.object({ id: z.string() }),
+})(async (c, { query }) => findUser(query.id));
+```
+
+</CodeGroup>
+
+And calling it from the frontend:
+
+<CodeGroup titles={["Kasugai", "Void"]}>
+
+```ts
+import { api } from "./api.ts"; // createApiClient from the generated client.gen.ts
+
+const user = await api.users.getUser({ id: "1" });
+```
+
+```ts
+import { fetch } from "void/client";
+
+const user = await fetch("/api/users/getUser", { query: { id: "1" } });
+```
+
+</CodeGroup>
+
+## How the frontend gets its types
+
+Both generate a file, but different kinds of file.
+
+- `void prepare` writes `.void/routes.d.ts`, a map from each path to `typeof import(...)` of its route file. The frontend's type checker follows those imports into the route files and computes each response type from the handler.
+- `kasugai gen` writes the types out: `UsersGetUserOutput = { id: string; name: string }`. The frontend imports only that file and never reads server code.
+
+## Which to choose
+
+Choose **Void** if you are starting a new app on Cloudflare and want one framework to cover pages, data, auth and deployment.
+
+Choose **Kasugai** if you already have, or want to pick, your own runtime, database, auth and hosting; if you need OpenAPI or TanStack Query and SWR helpers generated from your routes; or if your frontend type checks are a cost you want to keep flat as the API grows.

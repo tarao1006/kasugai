@@ -1,0 +1,133 @@
+---
+title: Vite plugin
+description: Every option of apiRoutes() from @kasugaijs/vite.
+sidebar:
+  order: 9
+---
+
+```ts title="vite.config.ts"
+import { apiRoutes } from "@kasugaijs/vite";
+import { zodAdapter } from "@kasugaijs/zod";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [
+    apiRoutes({
+      schema: zodAdapter,
+      routesDir: "src/routes",
+      basePath: "/api",
+      ignore: ["**/*.test.ts", "**/__tests__/**", "**/_*.ts"],
+      check: { dev: "warn", build: "error" },
+      generate: {
+        outDir: "../frontend/src/api",
+        swr: true,
+        openapi: { info: { title: "My API", version: "1.0.0" } },
+      },
+    }),
+  ],
+});
+```
+
+## Options
+
+<TypeTable
+  type={{
+    schema: {
+      type: "SchemaAdapter",
+      required: true,
+      description: "How Kasugai reads your schemas: checks and JSON Schema conversion. Use zodAdapter from @kasugaijs/zod.",
+    },
+    routesDir: {
+      type: "string",
+      default: '"src/routes"',
+      description: "Where route files live, relative to the Vite root.",
+    },
+    basePath: {
+      type: "string",
+      default: '"/api"',
+      description: "URL prefix of every route. Must start with /.",
+    },
+    fileNameInPath: {
+      type: "boolean",
+      default: "true",
+      description: "Use the file name as the last URL segment (RPC style). Set false for REST-style URLs built from directories.",
+    },
+    ignore: {
+      type: "string[]",
+      default: '["**/*.test.ts", "**/__tests__/**"]',
+      description: "Glob patterns of files in routesDir that are not routes. Every other .ts file must default-export a route.",
+    },
+    check: {
+      type: '{ dev?: CheckLevel; build?: CheckLevel; rules?: Partial<Record<RuleId, CheckLevel>> }',
+      default: '{ dev: "warn", build: "error" }',
+      description: "How schema check issues are reported. CheckLevel is \"error\", \"warn\" or \"off\". In dev they are logged; in a build, an error fails it. rules sets a level per rule.",
+    },
+    generate: {
+      type: "GenerateOptions",
+      description: "Where and what to generate. Without it, nothing is generated.",
+    },
+  }}
+/>
+
+See [URL styles](/docs/guides/rest-style-urls) for `fileNameInPath`, and [Schema checks](/docs/guides/schema-checks) for what the checks report.
+
+## generate
+
+<TypeTable
+  type={{
+    outDir: {
+      type: "string",
+      required: true,
+      description: "Directory for the generated files, relative to the Vite root. It must not be inside routesDir.",
+    },
+    tanstackQuery: {
+      type: "boolean",
+      default: "true",
+      description: "Write query.gen.ts.",
+    },
+    swr: {
+      type: "boolean",
+      default: "false",
+      description: "Write swr.gen.ts.",
+    },
+    openapi: {
+      type: "{ info; operation?; transform? }",
+      description: "Write openapi.json. See OpenAPI.",
+    },
+    queryKeyPrefix: {
+      type: "(route) => string[]",
+      description: "Values to put first in each route's query key, such as the signed-in user.",
+    },
+    pagination: {
+      type: "(route) => { cursor: string; next?: string } | null | undefined",
+      description: "Pagination fields per route. undefined keeps the default (cursor / nextCursor), null turns it off.",
+    },
+    exclude: {
+      type: "(route, { path, file }) => boolean",
+      description: "Leave routes out of the client and OpenAPI. They are still served and checked.",
+    },
+    client: {
+      type: "{ banner?: (ir) => string; footer?: (ir) => string }",
+      description: "Text to add at the top or bottom of client.gen.ts.",
+    },
+    dev: {
+      type: "boolean",
+      default: "true",
+      description: "Regenerate while the dev server runs. Set false to generate only with `kasugai gen`.",
+    },
+  }}
+/>
+
+Guides: [Code generation](/docs/guides/code-generation), [OpenAPI](/docs/guides/openapi), [Pagination](/docs/guides/pagination).
+
+## virtual:api-routes
+
+The plugin provides a virtual module for your server code:
+
+```ts
+import { routes } from "virtual:api-routes";
+
+registerRoutes(app, r, routes);
+```
+
+Add its types once with `/// <reference types="@kasugaijs/vite/client" />` or `"types": ["@kasugaijs/vite/client"]` in `tsconfig.json`.

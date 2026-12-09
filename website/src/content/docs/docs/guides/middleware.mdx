@@ -1,0 +1,101 @@
+---
+title: Middleware per route
+description: Put your framework's middleware next to a route with use, or arrange the handlers yourself.
+sidebar:
+  order: 11
+---
+
+Kasugai has no middleware system of its own. A route can list your framework's middleware in `use`, and the adapter puts it in front of input validation; the framework runs it as usual. Middleware for every route stays where it always was, in `app.use()`.
+
+## Declare the middleware type
+
+A router declares which middleware its routes may list, the same way it declares `ctx` and `meta`:
+
+```ts title="src/router.ts"
+import type { MiddlewareHandler } from "hono";
+import { createRouter } from "kasugai";
+
+type Env = { Variables: { db: Database; user: User | null } };
+
+export const r = createRouter()
+  .context<Env["Variables"]>()
+  .meta<{ public?: boolean }>()
+  .middleware<MiddlewareHandler<Env>>();
+```
+
+Without `.middleware<M>()`, routes have no `use` field. With h3 it is `Middleware` from `h3`, and with Express `RequestHandler` from `express`.
+
+## List middleware in use
+
+```ts title="src/routes/stats/getStats.ts"
+import { cors } from "hono/cors";
+import { requireAuth } from "../../middleware.ts";
+import { r } from "../../router.ts";
+
+export default r.query({
+  method: "get",
+  use: [cors({ origin: "https://dashboard.example.com" }), requireAuth],
+  input: z.object({}),
+  output: Stats,
+  handler: async ({ ctx }) => ctx.db.stats(),
+});
+```
+
+For each route, the adapter registers:
+
+```
+...use  →  input validation  →  your handler
+```
+
+So middleware in `use` runs before the body is read: a request `requireAuth` rejects is never parsed or validated.
+
+`registerRoutes` checks the router's middleware type against the app. Registering a router declared with Hono middleware on an h3 or Express app is a type error.
+
+## Add middleware from your definers
+
+Most middleware is not about one route but about a kind of route. Let your [route definers](/docs/guides/route-definers) add it, so route files only say what they are:
+
+```ts title="src/router.ts"
+export const defineQuery = <I extends StandardSchemaV1, O extends OutputSpec>(
+  def: RouteDef<QueryMethod, Ctx, I, O, MiddlewareHandler<Env>>,
+) => r.query({ ...def, use: [requireAuth, ...(def.use ?? [])] });
+
+export const definePublicQuery = <I extends StandardSchemaV1, O extends OutputSpec>(
+  def: RouteDef<QueryMethod, Ctx, I, O, MiddlewareHandler<Env>>,
+) => r.query({ ...def, meta: { public: true } });
+```
+
+```ts title="src/routes/posts/listPosts.ts"
+// Signed in by default; no Hono import in the route file.
+export default defineQuery({ method: "get", input, output, handler });
+```
+
+`RouteDef`'s fifth type parameter is the middleware type; it adds `use` to the definition your definer accepts.
+
+## Arrange the handlers yourself
+
+When the order itself should change, for example to replace input validation or to run something after the handler, pass `handlers`. It receives each route's parts and returns the list to register:
+
+```ts title="src/server.ts"
+registerRoutes(app, r, routes, {
+  handlers: (entry) => [timing(), ...entry.use, myValidate(entry), entry.handler],
+});
+```
+
+The default is `[...entry.use, entry.validate, entry.handler]`. When you write `handlers`, place `entry.use` yourself: middleware you leave out is not run.
+
+Each `entry` has:
+
+<TypeTable
+  type={{
+    method: { required: true, type: "string", description: "The HTTP method, upper case, such as \"GET\"." },
+    path: { required: true, type: "string", description: "The framework path, such as \"/api/users/:userId\"." },
+    route: { required: true, type: "Route", description: "The route itself, including its meta, kind and schemas." },
+    target: { required: true, type: '"query" | "json" | "form"', description: "Where the input is read from." },
+    use: { required: true, type: "MiddlewareHandler[]", description: "The route's own middleware, from use." },
+    validate: { required: true, type: "MiddlewareHandler", description: "Reads and validates the input. Responds with 400 when it is invalid." },
+    handler: { required: true, type: "MiddlewareHandler", description: "Runs the route's handler and sends the response." },
+  }}
+/>
+
+Endpoints that the frontend never calls, like `/health` or webhooks with their own signature checks, can be plain framework routes next to these.

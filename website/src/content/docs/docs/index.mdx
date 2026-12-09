@@ -1,0 +1,35 @@
+---
+title: Introduction
+description: What Kasugai does, how it fits together, and what it leaves to you.
+sidebar:
+  order: 1
+---
+
+Kasugai (鎹) is the iron staple that joins two pieces of timber, in Japanese. The library joins your server and your frontend: put a route file in `src/routes`, and the URL, the validation and a typed client follow from it.
+
+## How it works
+
+1. **You write routes.** Each file in `src/routes` default-exports one route made with your router: its method, an input schema, an output schema and a handler. The file path becomes the URL.
+2. **The Vite plugin collects them.** `apiRoutes()` scans `src/routes`, checks every route, and exposes them as the virtual module `virtual:api-routes`.
+3. **Your server framework serves them.** The adapter's `registerRoutes()` adds each route to your Hono, h3 or Express app. Requests are validated against the input schema, and responses against the output schema.
+4. **The frontend imports generated code.** Kasugai writes a fetch client, TanStack Query and SWR helpers, and optionally an OpenAPI document into a directory you choose. The dev server keeps these files up to date as you edit, and `kasugai gen --check` catches stale files in CI.
+
+## Generated, not inferred
+
+Libraries such as tRPC and Hono RPC infer the client's types from the server's router type. That needs no build step, but the frontend's type checker has to load the whole server, and it slows down as routes grow.
+
+Kasugai writes the types out as plain TypeScript instead. The frontend imports only those files, so it never depends on server code, and checking stays fast however many routes you have. The cost is a code generation step, which the Vite plugin runs for you.
+
+## Unopinionated by design
+
+Kasugai only does routing, context and validation. It does not ship an auth layer, a middleware system or conventions for errors and permissions, so nothing has to be worked around. Everything else stays in your framework and your own code:
+
+- **Your server framework** is yours to pick: Hono, h3 or Express. The routes and the generated client do not change with it, and moving between them only changes the file that calls `registerRoutes()`.
+- **Authentication and middleware** are your framework's middleware. List them per route in `use` ([Middleware per route](/docs/guides/middleware)).
+- **Transactions, authorization and shared defaults** go in your own wrappers around `createRouter` ([Your own route definers](/docs/guides/route-definers)).
+- **Caching and refetching** belong to TanStack Query or SWR. Kasugai only generates their options and keys.
+
+<CardGrid>
+  <Card title="Installation" href="/docs/installation">Packages and requirements.</Card>
+  <Card title="Quick start" href="/docs/quick-start">From an empty project to a typed call in five steps.</Card>
+</CardGrid>

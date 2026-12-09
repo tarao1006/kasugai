@@ -1,0 +1,14 @@
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="pl"><rect x="12" y="62" width="49" height="42" rx="6"/></clipPath>
+    <clipPath id="pr"><rect x="67" y="62" width="49" height="42" rx="6"/></clipPath>
+    <clipPath id="staple"><path d="M20 62V46A8 8 0 0 1 28 38H100A8 8 0 0 1 108 46V62H94V53A3 3 0 0 0 91 50H37A3 3 0 0 0 34 53V62Z"/></clipPath>
+  </defs>
+  <g transform="translate(0,-6)">
+    <path d="M20 62V46A8 8 0 0 1 28 38H100A8 8 0 0 1 108 46V62H94V53A3 3 0 0 0 91 50H37A3 3 0 0 0 34 53V62Z" fill="#959eae"/>
+    <g clip-path="url(#staple)"><path d="M24 52V47A5 5 0 0 1 29 42H36" stroke="#f1f3f7" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="41.5" cy="42" r="1.6" fill="#f1f3f7"/></g>
+    <rect x="12" y="62" width="49" height="42" rx="6" fill="#b9824a"/><rect x="67" y="62" width="49" height="42" rx="6" fill="#b9824a"/>
+    <g clip-path="url(#pl)"><ellipse cx="37" cy="83" rx="6.5" ry="4" fill="#9a6738"/><path d="M10 68 C24 68 27 65.5 37 65.5 C47 65.5 50 68 63 68" stroke="#cf9a62" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M10 77 C24 77 27 72.5 37 72.5 C47 72.5 50 77 63 77" stroke="#9a6738" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M10 89 C24 89 27 93.5 37 93.5 C47 93.5 50 89 63 89" stroke="#9a6738" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M10 98 C24 98 27 100.5 37 100.5 C47 100.5 50 98 63 98" stroke="#cf9a62" stroke-width="2.4" fill="none" stroke-linecap="round"/></g><g clip-path="url(#pr)"><ellipse cx="92" cy="83" rx="6.5" ry="4" fill="#9a6738"/><path d="M65 68 C79 68 82 65.5 92 65.5 C102 65.5 105 68 118 68" stroke="#cf9a62" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M65 77 C79 77 82 72.5 92 72.5 C102 72.5 105 77 118 77" stroke="#9a6738" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M65 89 C79 89 82 93.5 92 93.5 C102 93.5 105 89 118 89" stroke="#9a6738" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M65 98 C79 98 82 100.5 92 100.5 C102 100.5 105 98 118 98" stroke="#cf9a62" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>
+    <polygon points="20,61.5 34,61.5 27,80" fill="#959eae"/><polygon points="94,61.5 108,61.5 101,80" fill="#959eae"/>
+  </g>
+</svg>

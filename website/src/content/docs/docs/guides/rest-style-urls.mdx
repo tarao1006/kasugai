@@ -1,0 +1,113 @@
+---
+title: URL styles
+description: Give every operation its own URL, or build resource URLs from directories. Routes and the client stay the same either way.
+sidebar:
+  order: 4
+---
+
+Kasugai builds a route's URL from its file path in one of two styles. The route files and the generated client are the same in both: `api.users.getUser({ userId })` is called the same way, and only the HTTP request it makes changes.
+
+|                 | RPC style (default)                          | REST style                                       |
+| --------------- | -------------------------------------------- | ------------------------------------------------ |
+| Setting         | `fileNameInPath: true`                       | `fileNameInPath: false`                          |
+| URL             | the file path, file name included            | the directories; the file name is left out       |
+| One URL is      | one operation                                | one resource, with an operation per method       |
+| Suits           | an API your own frontend calls through the generated client | an API others call from the OpenAPI document |
+
+Both styles below use these files:
+
+<FileTree>
+
+- src/routes/
+  - users/
+    - listUsers.ts
+    - createUser.ts
+    - [userId]/
+      - getUser.ts
+      - updateUser.ts
+      - archive/
+        - archiveUser.ts
+
+</FileTree>
+
+## RPC style
+
+The default. The file name is the last segment of the URL, so every operation has its own URL, named like the function the client calls. The route still uses the HTTP method it declares; only the URL is RPC-like.
+
+| File                                    | URL                                           | Client                            |
+| --------------------------------------- | --------------------------------------------- | --------------------------------- |
+| `users/listUsers.ts` (get)              | `GET /api/users/listUsers`                    | `api.users.listUsers()`           |
+| `users/createUser.ts` (post)            | `POST /api/users/createUser`                  | `api.users.createUser()`          |
+| `users/[userId]/getUser.ts` (get)       | `GET /api/users/:userId/getUser`              | `api.users.getUser()`             |
+| `users/[userId]/updateUser.ts` (put)    | `PUT /api/users/:userId/updateUser`           | `api.users.updateUser()`          |
+| `users/[userId]/archive/archiveUser.ts` | `POST /api/users/:userId/archive/archiveUser` | `api.users.archive.archiveUser()` |
+
+- **No clashes.** Every file has its own URL, so adding a route never collides with another.
+- **Easy to trace.** The URL in a log or the network tab is the name you search for in the code and the client.
+- **No URL design.** You name operations, not resources.
+
+Path parameters work in this style too, as the table shows, but they are rarely needed: the URL already names the operation, so an ID can travel with the rest of the input. The table keeps `[userId]` only to compare the two styles. A typical RPC-style layout puts the route at `users/updateUser.ts` and takes `userId` from the body:
+
+| File                         | URL                         | Client                                    |
+| ---------------------------- | --------------------------- | ----------------------------------------- |
+| `users/updateUser.ts` (put)  | `PUT /api/users/updateUser` | `api.users.updateUser({ userId, name })`  |
+
+```ts
+await api.users.updateUser({ userId: "u_1", name: "Ada" });
+// PUT /api/users/updateUser  with body {"userId":"u_1","name":"Ada"}
+```
+
+## REST style
+
+Set `fileNameInPath: false`, and the directories form the URL. The file name only names the operation in the client, and the HTTP method tells the operations on one URL apart.
+
+```ts title="vite.config.ts"
+apiRoutes({
+  schema: zodAdapter,
+  fileNameInPath: false,
+  generate: { outDir: "../frontend/src/api" },
+});
+```
+
+| File                                    | URL                               | Client                            |
+| --------------------------------------- | --------------------------------- | --------------------------------- |
+| `users/listUsers.ts` (get)              | `GET /api/users`                  | `api.users.listUsers()`           |
+| `users/createUser.ts` (post)            | `POST /api/users`                 | `api.users.createUser()`          |
+| `users/[userId]/getUser.ts` (get)       | `GET /api/users/:userId`          | `api.users.getUser()`             |
+| `users/[userId]/updateUser.ts` (put)    | `PUT /api/users/:userId`          | `api.users.updateUser()`          |
+| `users/[userId]/archive/archiveUser.ts` | `POST /api/users/:userId/archive` | `api.users.archive.archiveUser()` |
+
+- **Familiar resource URLs.** Readers of the [OpenAPI document](/docs/guides/openapi), and clients written in other languages, see the URLs they expect.
+- **One route per method and URL.** Two files in one directory with the same method would share a URL, and Kasugai reports it as an error. A second operation of the same kind goes in its own directory, as `archive/` does above.
+
+## Choosing and switching
+
+Start with the default unless people outside your codebase read the URLs. Switching later changes only the URLs: route files, handlers and every call through the generated client stay as they are. If an API is already published, its callers do have to move to the new URLs.
+
+## Path parameters
+
+Both styles take path parameters from directory names in brackets, such as `[userId]`. Path parameters are not part of the client's names, so `getUser` stays under `api.users`. A file named `[param].ts` is an error: put path parameters in directory names.
+
+A path parameter is a field of the input schema, next to the other fields. The server merges it with the query or body before validating, so the handler sees one object.
+
+```ts title="src/routes/users/[userId]/updateUser.ts"
+export default r.mutation({
+  method: "put",
+  input: z.object({ userId: z.string(), name: z.string() }),
+  output: User,
+  handler: async ({ ctx, input }) => ctx.db.users.update(input.userId, { name: input.name }),
+});
+```
+
+The client takes the same single object and fills the URL from it:
+
+```ts
+await api.users.updateUser({ userId: "u_1", name: "Ada" });
+// REST style: PUT /api/users/u_1             with body {"name":"Ada"}
+// RPC style:  PUT /api/users/u_1/updateUser  with body {"name":"Ada"}
+```
+
+- The value is URL-encoded, and removed from the query string or body.
+- A body that repeats a path parameter is rejected with `400`, so a client cannot overwrite the ID in the URL.
+- [Schema checks](/docs/guides/schema-checks#path-param) report a path parameter that is missing from the input schema.
+- Like query strings, path parameters are strings. Use a codec for numeric IDs.

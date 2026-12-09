@@ -1,0 +1,100 @@
+---
+title: OpenAPI
+description: Emit an OpenAPI 3.1 document from your routes, and adjust it per route or as a whole.
+sidebar:
+  order: 9
+---
+
+Set `generate.openapi` to write `openapi.json` next to the client. The document is built from the same schemas, so it never drifts from what the server validates.
+
+```ts title="vite.config.ts"
+generate: {
+  outDir: "../frontend/src/api",
+  openapi: {
+    info: { title: "My API", version: "1.0.0" },
+  },
+}
+```
+
+## What a route becomes
+
+Each route is one operation. Its `operationId` is the file path in camel case, its tag is the first directory, and its input becomes query parameters, path parameters or a request body depending on [where input comes from](/docs/guides/routes#where-input-comes-from).
+
+<CodeGroup titles={["Route", "openapi.json"]}>
+
+```ts  title="src/routes/users/getUser.ts"
+export default r.query({
+  method: "get",
+  input: z.object({ id: z.string() }),
+  output: z.object({ id: z.string(), name: z.string() }),
+  handler: async ({ ctx, input }) => ctx.db.users.find(input.id),
+});
+```
+
+```json
+{
+  "/api/users/getUser": {
+    "get": {
+      "operationId": "usersGetUser",
+      "tags": ["users"],
+      "parameters": [
+        { "name": "id", "in": "query", "required": true, "schema": { "type": "string" } }
+      ],
+      "responses": {
+        "200": {
+          "description": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "id": { "type": "string" }, "name": { "type": "string" } },
+                "required": ["id", "name"]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+</CodeGroup>
+
+- Routes with [several success statuses](/docs/guides/status-codes) list each status with its own schema.
+- [Form routes](/docs/guides/forms-and-files) use a `multipart/form-data` body, and file limits from the schema (size, MIME types) appear as `maxLength` and `contentMediaType`.
+- [Stream routes](/docs/guides/streaming) respond with `text/event-stream`. OpenAPI 3.1 has no field for the schema of one event, so it is under `x-stream-item`.
+- Schemas registered with an `id` become `components.schemas` and are referenced with `$ref` ([Named types](/docs/guides/code-generation#named-types)).
+
+## Per-route changes
+
+`operation` returns fields to merge into each route's operation. It receives the route, so it can read `meta`:
+
+```ts title="vite.config.ts"
+openapi: {
+  info: { title: "My API", version: "1.0.0" },
+  // Public routes opt out of the default security requirement below.
+  operation: (route) => (route.meta.public ? { security: [] } : {}),
+}
+```
+
+## Document-wide changes
+
+`transform` receives the finished document and returns the one to write. Use it for anything that is not about a single route: security schemes, servers, extra tags.
+
+```ts title="vite.config.ts"
+openapi: {
+  info: { title: "My API", version: "1.0.0" },
+  operation: (route) => (route.meta.public ? { security: [] } : {}),
+  transform: (doc) => {
+    doc.components.securitySchemes = {
+      bearer: { type: "http", scheme: "bearer" },
+    };
+    doc.security = [{ bearer: [] }];
+    doc.servers = [{ url: "https://api.example.com" }];
+    return doc;
+  },
+}
+```
+
+Routes left out with [`exclude`](/docs/guides/code-generation#leaving-routes-out) are not in the document either.

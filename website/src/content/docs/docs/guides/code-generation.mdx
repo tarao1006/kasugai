@@ -1,0 +1,155 @@
+---
+title: Code generation
+description: What Kasugai writes for the frontend, what it looks like, and how to shape it.
+sidebar:
+  order: 3
+---
+
+Kasugai writes plain TypeScript into `generate.outDir`. The frontend imports these files and nothing else from the server, so it never type-checks server code.
+
+<FileTree>
+
+- frontend/src/api/
+  - client.gen.ts
+  - query.gen.ts
+  - swr.gen.ts
+  - openapi.json
+
+</FileTree>
+
+| File            | Contents                                                        | Turn off / on                                         |
+| --------------- | --------------------------------------------------------------- | ----------------------------------------------------- |
+| `client.gen.ts` | `createApiClient`, input and output types, `HTTPError`          | always written                                        |
+| `query.gen.ts`  | `createQueries`, `createMutations` for TanStack Query           | `tanstackQuery: false` to skip                        |
+| `swr.gen.ts`    | `createSWR`, `createSWRMutations`, `matchKeys` for SWR          | `swr: true` to emit                                   |
+| `openapi.json`  | OpenAPI 3.1 document                                            | set `openapi` to emit ([OpenAPI](/docs/guides/openapi)) |
+
+## When files are written
+
+- **While developing**, the Vite dev server writes them on start and again whenever a file in `src/routes` changes. Files whose content did not change are not touched, so the frontend's dev server does not reload for nothing.
+- **From the command line**, `kasugai gen` writes them once.
+- **In CI**, `kasugai gen --check` fails when they are out of date. See [CLI](/docs/reference/cli).
+
+The files start with `// DO NOT EDIT`. Exclude `outDir` from your linter and formatter, and commit them or generate them in CI, whichever your team prefers.
+
+## The client
+
+`client.gen.ts` has an input and an output type for every route, named after its path, and `createApiClient`, which returns the routes as nested functions.
+
+```ts title="src/routes/users/getUser.ts"
+export default r.query({
+  method: "get",
+  input: z.object({ id: z.string() }),
+  output: z.object({ id: z.string(), name: z.string() }),
+  handler: async ({ ctx, input }) => ctx.db.users.find(input.id),
+});
+```
+
+```ts title="client.gen.ts (excerpt)"
+export type UsersGetUserInput = {
+  id: string;
+};
+
+export type UsersGetUserOutput = {
+  id: string;
+  name: string;
+};
+
+export const createApiClient = (options: ClientOptions) => {
+  // ...
+  return {
+    users: {
+      getUser: (input: UsersGetUserInput) =>
+        call<UsersGetUserOutput>("GET", "/api/users/getUser", input),
+    },
+  };
+};
+```
+
+The types are generated from the schemas through JSON Schema, so they are what travels over the wire: a codec from an ISO string to `Date` is `string` here. Options such as `headers`, `fetch` and `onResponse` are on the [Fetch client](/docs/frontend/client) page.
+
+### Named types
+
+Schemas used in many routes can be given a name. Register them with an `id`, and Kasugai emits one named type (and one OpenAPI component) instead of repeating the shape in every route:
+
+```ts
+const Post = z.object({ id: z.string(), title: z.string() }).meta({ id: "Post" });
+```
+
+```ts title="client.gen.ts (excerpt)"
+export type Post = {
+  id: string;
+  title: string;
+};
+
+export type PostsSavePostOutput = { status: 200; data: Post } | { status: 201; data: Post };
+```
+
+## TanStack Query and SWR
+
+`query.gen.ts` turns every route into `queryOptions`, `infiniteQueryOptions` or `mutationOptions`, and `swr.gen.ts` into keys and fetchers for SWR's hooks. Keys start with the route's path segments, such as `["users", "getUser", { id: "1" }]`, so a group of routes can be refreshed by prefix.
+
+```ts title="query.gen.ts (excerpt, formatted)"
+export const createQueries = (api: ApiClient) => ({
+  users: {
+    getUser: (input: UsersGetUserInput) =>
+      queryOptions({
+        queryKey: ["users", "getUser", input ?? {}] as const,
+        queryFn: () => api.users.getUser(input),
+      }),
+  },
+});
+```
+
+How to use them is covered on their own pages: [TanStack Query](/docs/frontend/tanstack-query) and [SWR](/docs/frontend/swr).
+
+## Separate caches per user
+
+Query keys can start with values that separate the cache, such as the signed-in user, so that one user never sees another user's cached data. `queryKeyPrefix` decides per route which values to put first.
+
+```ts title="vite.config.ts"
+generate: {
+  outDir: "../frontend/src/api",
+  queryKeyPrefix: (route) => (route.meta.public ? [] : ["userId"]),
+}
+```
+
+The generated `createQueries` (and `createSWR`) then takes those values as a second argument, and puts them at the start of the keys of the routes that asked for them:
+
+```ts title="query.gen.ts (excerpt, formatted)"
+export type QueryScope = { userId: string };
+
+export const createQueries = (api: ApiClient, scope: QueryScope) => ({
+  posts: {
+    listPosts: (input) =>
+      infiniteQueryOptions({
+        queryKey: [scope["userId"], "posts", "listPosts", input] as const,
+        // ...
+      }),
+  },
+  users: {
+    // meta.public: no prefix
+    getUser: (input: UsersGetUserInput) =>
+      queryOptions({ queryKey: ["users", "getUser", input ?? {}] as const /* ... */ }),
+  },
+});
+```
+
+```ts
+const queries = createQueries(api, { userId: session.userId });
+```
+
+Create the queries again when the user changes. Mutation keys never get the prefix. See [TanStack Query](/docs/frontend/tanstack-query#per-user-caches) and [SWR](/docs/frontend/swr#per-user-caches) for how to use it.
+
+## Leaving routes out
+
+Routes that the frontend never calls can stay routes but be left out of the client and OpenAPI with `exclude`. Route checks still apply to them.
+
+```ts title="vite.config.ts"
+generate: {
+  outDir: "../frontend/src/api",
+  exclude: (route, { path }) => path.startsWith("/api/admin/"),
+}
+```
+
+`exclude` receives the route and `{ path, file }`, where `path` is the URL and `file` is the file path inside `src/routes`.

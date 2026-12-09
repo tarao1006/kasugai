@@ -1,0 +1,203 @@
+---
+title: Defining routes
+description: Queries, mutations and streams, how input is validated, and what happens when something fails.
+sidebar:
+  order: 1
+---
+
+A route is the default export of a file in `src/routes`. It is made with one of the router's three functions, and each one declares a method, an input schema, an output schema and a handler.
+
+## Three kinds of routes
+
+| Function     | Use it for              | Methods                             | Frontend gets                                          |
+| ------------ | ----------------------- | ----------------------------------- | ------------------------------------------------------ |
+| `r.query`    | Reading data            | `get`, `post`                       | A function, `queryOptions`, SWR key and fetcher        |
+| `r.mutation` | Changing data           | `post`, `put`, `patch`, `delete`    | A function, `mutationOptions`, SWR mutation fetcher    |
+| `r.stream`   | Server-Sent Events      | `get`, `post`                       | An async generator, `streamedQuery`, SWR subscription  |
+
+The kind decides what is generated for the frontend, not how the server behaves: a query becomes TanStack Query `queryOptions`, a mutation becomes `mutationOptions`. A query may use `post` when its input is too large or too sensitive for a query string.
+
+<CodeGroup titles={["query", "mutation", "stream"]}>
+
+```ts  title="src/routes/posts/getPost.ts"
+export default r.query({
+  method: "get",
+  input: z.object({ id: z.string() }),
+  output: Post,
+  handler: async ({ ctx, input }) => ctx.db.posts.find(input.id),
+});
+```
+
+```ts  title="src/routes/posts/createPost.ts"
+export default r.mutation({
+  method: "post",
+  status: 201,
+  input: z.object({ title: z.string().min(1) }),
+  output: Post,
+  handler: async ({ ctx, input }) => ctx.db.posts.insert(input),
+});
+```
+
+```ts  title="src/routes/chat/complete.ts"
+export default r.stream({
+  method: "post",
+  input: z.object({ prompt: z.string() }),
+  output: z.object({ delta: z.string() }), // one event
+  handler: async function* ({ input }) {
+    for await (const delta of llm(input.prompt)) yield { delta };
+  },
+});
+```
+
+</CodeGroup>
+
+## The handler
+
+The handler receives two things:
+
+- `ctx`: the per-request context, typed by `createRouter().context<...>()`. With Hono it is `c.var`, which your middleware fills.
+- `input`: the request input **after** validation, typed by the input schema's output type. Defaults, transforms and codecs in the schema have already run.
+
+It returns the output, typed by the output schema's parsed type (for a codec, the decoded value such as a `Date`), and Kasugai sends it as JSON. A route whose `output` is `z.void()` or `z.undefined()` responds with `204 No Content`.
+
+## Where input comes from
+
+`get` and `delete` read the query string; `post`, `put` and `patch` read the JSON body. Set `inputFrom` to override it:
+
+| `inputFrom` | Reads                                                               |
+| ----------- | ------------------------------------------------------------------- |
+| `"query"`   | The query string. Repeated keys become arrays                       |
+| `"body"`    | A JSON body. Any other content type reads as `{}`                   |
+| `"form"`    | `multipart/form-data` or `application/x-www-form-urlencoded`        |
+
+The generated client knows where each route reads from and builds the request to match, so callers always pass one plain object. See [Status codes and input sources](/docs/guides/status-codes) and [Forms and files](/docs/guides/forms-and-files).
+
+<Aside title="Query strings are strings">
+  Everything in a query string or path arrives as a string. Accept numbers and booleans with a codec, not `z.coerce`, and repeated keys with `queryArray` from `@kasugaijs/zod`. [Schema checks](/docs/guides/schema-checks) report schemas that a query string can never match.
+</Aside>
+
+## When input is invalid
+
+A request that fails the input schema never reaches the handler. Kasugai responds with `400`, echoing what it received and the issues from your schema library:
+
+```json title="400 Bad Request"
+{
+  "data": { "title": "" },
+  "error": [
+    {
+      "origin": "string",
+      "code": "too_small",
+      "minimum": 1,
+      "inclusive": true,
+      "path": ["title"],
+      "message": "Too small: expected string to have >=1 characters"
+    }
+  ],
+  "success": false
+}
+```
+
+A body that is not valid JSON or form data is answered with `400` as well.
+
+## When output is invalid
+
+The handler's result is validated against the output schema before it is sent. If it does not match, Kasugai throws an `OutputError` instead of sending data the frontend's types do not describe. Hono turns it into a `500`, and you can log it in your error handler:
+
+```ts title="src/server.ts"
+import { OutputError } from "kasugai";
+
+app.onError((err, c) => {
+  if (err instanceof OutputError) {
+    console.error("Response did not match its schema", err.issues);
+  }
+  return c.json({ message: "Internal Server Error" }, 500);
+});
+```
+
+Output validation runs the schema in the encoding direction. With a [Zod codec](https://zod.dev/codecs), the handler can return rich values and the wire format stays JSON:
+
+```ts
+const isoDate = z.codec(z.iso.datetime(), z.date(), {
+  decode: (s) => new Date(s),
+  encode: (d) => d.toISOString(),
+});
+
+export default r.query({
+  method: "get",
+  input: z.object({ id: z.string() }),
+  output: z.object({ id: z.string(), at: isoDate }),
+  handler: async ({ input }) => ({ id: input.id, at: new Date() }),
+});
+```
+
+```json title="Response"
+{ "id": "1", "at": "2026-01-01T00:00:00.000Z" }
+```
+
+The generated type for `at` is `string`, which is what the frontend actually receives.
+
+## Other errors
+
+Anything the handler throws goes to Hono's error handling, so Hono's own `HTTPException` works as usual:
+
+```ts
+import { HTTPException } from "hono/http-exception";
+
+handler: async ({ ctx, input }) => {
+  const post = await ctx.db.posts.find(input.id);
+  if (post === undefined) {
+    throw new HTTPException(404, { message: "No such post" });
+  }
+  return post;
+},
+```
+
+On the frontend, any non-2xx response rejects with `HTTPError`. See [Fetch client](/docs/frontend/client#errors).
+
+## Errors Kasugai throws
+
+Kasugai throws its own errors only for reasons of its own, while handling a request. They all extend `KasugaiError`, which has a `code` and, where one fits, the HTTP `status` to answer with:
+
+| Error                    | `code`                | `status` | Thrown by            | When                                                                  |
+| ------------------------ | --------------------- | -------- | -------------------- | --------------------------------------------------------------------- |
+| `OutputError`            | `OUTPUT_MISMATCH`     | —        | `kasugai`            | The handler's result does not match the output schema                |
+| `MissingBodyParserError` | `MISSING_BODY_PARSER` | —        | `@kasugaijs/express` | A JSON, URL-encoded or multipart body arrived, but no middleware read it |
+
+Errors with no `status` are mistakes on the server and fit a `500`. Express and Fastify read `status` in their default error handlers; with Hono and h3, read it in your own.
+
+```ts title="src/server.ts"
+import { KasugaiError } from "kasugai";
+
+app.onError((err, c) => {
+  if (err instanceof KasugaiError) {
+    switch (err.code) {
+      case "OUTPUT_MISMATCH":
+        log.error("Response did not match its schema", err);
+        break;
+      // ...one case per code; TypeScript checks you cover every code your packages register
+    }
+    return Response.json({ error: err.code }, { status: err.status ?? 500 });
+  }
+  return c.json({ message: "Internal Server Error" }, 500);
+});
+```
+
+`instanceof` also recognizes errors from another copy of Kasugai, for example when a bundler includes it twice. Malformed JSON and form bodies are not Kasugai's errors: each adapter throws its framework's own (`HTTPException` in Hono, `HTTPError` in h3, body-parser's errors in Express), which the framework answers with `400`.
+
+## Route metadata
+
+`meta` is data about a route that your own code reads: in Hono middleware, in code generation options, or in OpenAPI hooks. Its type comes from `createRouter().meta<...>()`, and it is required in every route when the type has required fields.
+
+```ts
+export const r = createRouter()
+  .context<Ctx>()
+  .meta<{ public?: boolean; paged?: boolean }>();
+
+export default r.query({
+  method: "get",
+  meta: { public: true },
+  // ...
+});
+```
+
+It is used by, for example, [per-route middleware](/docs/guides/middleware), [`queryKeyPrefix`](/docs/guides/code-generation#separate-caches-per-user) and [`openapi.operation`](/docs/guides/openapi).

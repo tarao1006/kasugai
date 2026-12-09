@@ -1,0 +1,186 @@
+---
+title: Your own route definers
+description: Wrap the router in your own functions to add authorization, transactions and anything else every route needs.
+sidebar:
+  order: 10
+---
+
+Kasugai is unopinionated about everything around a route. It has no plugin system, no auth layer and no conventions for errors or permissions, and middleware is your server framework's own. A route is a plain object made by a function, so what every route needs goes in your own functions around the router, written in plain TypeScript. Route files then use your functions instead of `r` directly.
+
+A definer takes the same object as `r.query` or `r.mutation`, and returns what they return. In between it can set fields such as `meta`, run code before and after the handler, and give the handler a different `ctx`. The types to write one are exported by `kasugai`: `RouteDef` is the definition object, and `QueryMethod`, `MutationMethod` and `OutputSpec` are its type parameters.
+
+This page builds one `src/router.ts` step by step: authorization first, then transactions on top of it.
+
+## The starting point
+
+The router's context has the database and the signed-in user, if any. Your server's middleware puts them there. The examples on this page use Hono's `HTTPException`; with h3, throw its `HTTPError`, and with Express, an error with a `status` property.
+
+```ts title="src/router.ts"
+import { createRouter } from "kasugai";
+
+type Role = "admin" | "member" | "guest";
+type User = { id: string; role: Role };
+type Ctx = { db: Database; user: User | null };
+
+export const r = createRouter().context<Ctx>();
+```
+
+## Authorization
+
+Most apps give each role a set of permissions, and each route says which one it needs. That is a table, one check, and definers that take the permission as their first argument:
+
+```ts title="src/router.ts"
+import type { StandardSchemaV1 } from "@standard-schema/spec";
+import { HTTPException } from "hono/http-exception";
+import {
+  createRouter,
+  type MutationMethod,
+  type OutputSpec,
+  type QueryMethod,
+  type RouteDef,
+} from "kasugai";
+
+// ...Role, User and Ctx as above
+
+// Which role may do what, in one place.
+const permissions = {
+  admin: ["posts:read", "posts:write", "posts:delete"],
+  member: ["posts:read", "posts:write"],
+  guest: ["posts:read"],
+} as const satisfies Record<Role, readonly string[]>;
+type Permission = (typeof permissions)[Role][number];
+
+export const r = createRouter().context<Ctx>().meta<{ requires?: Permission }>();
+
+// Signed in and allowed, or an error. The handler then gets a user that is not null.
+function check(ctx: Ctx, requires: Permission): Ctx & { user: User } {
+  const { user } = ctx;
+  if (user === null) {
+    throw new HTTPException(401);
+  }
+  if (!(permissions[user.role] as readonly Permission[]).includes(requires)) {
+    throw new HTTPException(403);
+  }
+  return { ...ctx, user };
+}
+
+export const defineQuery = <I extends StandardSchemaV1, O extends OutputSpec>(
+  requires: Permission,
+  def: RouteDef<QueryMethod, Ctx & { user: User }, I, O>,
+) =>
+  r.query({
+    ...def,
+    meta: { requires },
+    handler: ({ ctx, input }) => def.handler({ ctx: check(ctx, requires), input }),
+  });
+
+export const defineMutation = <I extends StandardSchemaV1, O extends OutputSpec>(
+  requires: Permission,
+  def: RouteDef<MutationMethod, Ctx & { user: User }, I, O>,
+) =>
+  r.mutation({
+    ...def,
+    meta: { requires },
+    handler: ({ ctx, input }) => def.handler({ ctx: check(ctx, requires), input }),
+  });
+```
+
+Every route now starts with the permission it needs. A typo in it is a type error, and a route cannot leave it out. Checks that depend on the data, such as "only the author may edit", stay in the handler next to the data they read:
+
+```ts title="src/routes/posts/updatePost.ts"
+import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
+import { defineMutation } from "../../router.ts";
+
+export default defineMutation("posts:write", {
+  method: "put",
+  input: z.object({ id: z.string(), title: z.string().min(1) }),
+  output: z.object({ id: z.string(), title: z.string() }),
+  handler: async ({ ctx, input }) => {
+    const post = await ctx.db.posts.find(input.id);
+    if (post === undefined) {
+      throw new HTTPException(404);
+    }
+    // ctx.user is a User here, not null
+    if (post.authorId !== ctx.user.id && ctx.user.role !== "admin") {
+      throw new HTTPException(403);
+    }
+    return ctx.db.posts.update(post.id, { title: input.title });
+  },
+});
+```
+
+The permission is also in `meta`, so the rest of your setup can read it, for example to document it in OpenAPI:
+
+```ts title="vite.config.ts"
+openapi: {
+  info: { title: "My API", version: "1.0.0" },
+  operation: (route) => (route.meta.requires ? { "x-permission": route.meta.requires } : {}),
+}
+```
+
+The same shape works with any source of truth: a permissions table in the database, OAuth scopes from a token, or a policy engine. Only `check` changes.
+
+## Transactions
+
+A mutation that writes twice should write both or neither. Extend `defineMutation` to check the permission first, then run the handler in a transaction, handing it the transaction in place of the database:
+
+```ts title="src/router.ts"
+export const defineMutation = <I extends StandardSchemaV1, O extends OutputSpec>(
+  requires: Permission,
+  def: RouteDef<MutationMethod, { db: Transaction; user: User }, I, O>,
+) =>
+  r.mutation({
+    ...def,
+    meta: { requires },
+    handler: ({ ctx, input }) => {
+      const { db, user } = check(ctx, requires);
+      return db.transaction((tx) => def.handler({ ctx: { db: tx, user }, input }));
+    },
+  });
+```
+
+`Database` and `Transaction` are your query builder's types. Drizzle's `db.transaction((tx) => ...)` has exactly this shape; with Kysely or Prisma, call their transaction API in the same place. Route files do not change: `ctx.db` is now the transaction, so everything the handler writes commits together, and any error the handler throws, such as the author check's `403`, rolls it back.
+
+```ts title="src/routes/posts/updatePost.ts"
+handler: async ({ ctx, input }) => {
+  // ...find the post and check the author, as above
+  await ctx.db.audit.insert({ userId: ctx.user.id, action: "posts:write" });
+  return ctx.db.posts.update(post.id, { title: input.title });
+},
+```
+
+| Request to update alice's post | Status | Transaction                    |
+| ------------------------------ | ------ | ------------------------------ |
+| signed out                     | `401`  | not started                    |
+| a guest                        | `403`  | not started                    |
+| another member                 | `403`  | rolled back                    |
+| alice                          | `200`  | committed, with the audit row  |
+| an admin                       | `200`  | committed, with the audit row  |
+| a post that is not there       | `404`  | rolled back                    |
+
+## Code generation is unaffected
+
+Kasugai generates the client and OpenAPI from the route objects themselves, not from TypeScript's view of your code. Whatever a definer does around the handler, the result is still a route with a method, an input schema and an output schema, so the generated files are exactly what `r.mutation` alone would give:
+
+```ts title="client.gen.ts (excerpt)"
+export type PostsUpdatePostInput = {
+  id: string;
+  title: string;
+};
+
+export type PostsUpdatePostOutput = {
+  id: string;
+  title: string;
+};
+```
+
+The generics of your definers, narrowed contexts such as `Ctx & { user: User }` and transaction types never reach the frontend, so they cost its type checker nothing however elaborate they get. And `meta` set by a definer is visible to code generation: the `x-permission` above lands on every operation in `openapi.json`, and `queryKeyPrefix` or `exclude` can decide by it.
+
+Two things are required: the definer must return a route from the router you pass to `registerRoutes`, and the route file must default-export it.
+
+## Where else this fits
+
+The same few lines cover most things every route needs: logging or tracing around the handler, rate limits keyed by `ctx.user`, or default fields such as `meta` and `status`. Checks that need only the request, such as "is anyone signed in", can also be [middleware in `use`](/docs/guides/middleware), which runs before the input is read.
+
+A router fixes one context type. When groups of routes need different ones, for example an internal API with a service account, create one router per context type and call `registerRoutes` once for each. It only registers the routes made by the router it is given, so all of them can read the same `virtual:api-routes`.

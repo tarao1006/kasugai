@@ -1,0 +1,41 @@
+---
+title: Installation
+description: The packages Kasugai is made of, and what they require.
+sidebar:
+  order: 2
+---
+
+## Packages
+
+| Package                                                            | Description                                                                  |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| [`kasugai`](https://www.npmjs.com/package/kasugai)                 | Route definitions (`createRouter`) and route checks                          |
+| [`@kasugaijs/hono`](https://www.npmjs.com/package/@kasugaijs/hono) | Registers routes on a [Hono](https://hono.dev) app                           |
+| [`@kasugaijs/h3`](https://www.npmjs.com/package/@kasugaijs/h3) | Registers routes on an [h3](https://h3.dev) (v2) app |
+| [`@kasugaijs/express`](https://www.npmjs.com/package/@kasugaijs/express) | Registers routes on an [Express](https://expressjs.com) (v4 or v5) app |
+| [`@kasugaijs/zod`](https://www.npmjs.com/package/@kasugaijs/zod)   | [Zod](https://zod.dev) adapter: checks, JSON Schema conversion, `queryArray` |
+| [`@kasugaijs/vite`](https://www.npmjs.com/package/@kasugaijs/vite) | Vite plugin, code generation, and the `kasugai` CLI                          |
+
+## Install
+
+Install the runtime packages in your server project:
+
+<PackageManagers pkg="kasugai @kasugaijs/hono @kasugaijs/zod hono zod" />
+
+With h3 or Express, install its adapter instead of `@kasugaijs/hono`: `@kasugaijs/h3` with `h3`, or `@kasugaijs/express` with `express`. The rest of this documentation uses Hono.
+
+and the Vite plugin as a development dependency:
+
+<PackageManagers pkg="@kasugaijs/vite vite" dev />
+
+## Requirements
+
+| Dependency | Version   |
+| ---------- | --------- |
+| Hono       | 4.6+ or 5 |
+| Zod        | 4.1+      |
+| Vite       | 7 or 8    |
+
+The frontend needs no Kasugai package. It imports the generated files, and only `query.gen.ts` has a dependency of its own: `@tanstack/react-query`.
+
+Next, follow the [Quick start](/docs/quick-start) to define a router and your first route.

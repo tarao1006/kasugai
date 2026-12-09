@@ -1,0 +1,117 @@
+---
+title: Status codes and input sources
+description: Choose success statuses, return different ones from one route, and read input from the query, body or form.
+sidebar:
+  order: 5
+---
+
+## One success status
+
+A route responds with `200`, or with `204 No Content` when it has no output. Set `status` for any other success status:
+
+```ts title="src/routes/posts/createPost.ts"
+export default r.mutation({
+  method: "post",
+  status: 201,
+  input: z.object({ title: z.string().min(1) }),
+  output: Post,
+  handler: async ({ ctx, input }) => ctx.db.posts.insert(input),
+});
+```
+
+The client is unchanged: `await api.posts.createPost({ title })` resolves to the post. Statuses must be between 200 and 399; errors are thrown, not returned (see [Defining routes](/docs/guides/routes#other-errors)).
+
+## Several success statuses
+
+When the status itself carries meaning, such as "created" versus "already existed", give `output` one schema per status. The handler returns `{ status, body }`, and TypeScript checks that each body matches its status.
+
+```ts title="src/routes/posts/savePost.ts"
+export default r.mutation({
+  method: "put",
+  input: z.object({ id: z.string(), title: z.string() }),
+  output: { 200: Post, 201: Post },
+  handler: async ({ ctx, input }) => {
+    const existing = await ctx.db.posts.find(input.id);
+    const post = await ctx.db.posts.upsert(input);
+    return existing ? { status: 200, body: post } : { status: 201, body: post };
+  },
+});
+```
+
+For these routes only, the client resolves to `{ status, data }`, a union you can narrow:
+
+```ts title="client.gen.ts (excerpt)"
+export type PostsSavePostOutput =
+  | { status: 200; data: Post }
+  | { status: 201; data: Post };
+```
+
+```ts
+const result = await api.posts.savePost({ id: "p_1", title: "Hello" });
+if (result.status === 201) {
+  toast(`Created ${result.data.title}`);
+}
+```
+
+## Where input comes from
+
+| Method                  | Default source       |
+| ----------------------- | -------------------- |
+| `get`, `delete`         | Query string         |
+| `post`, `put`, `patch`  | JSON body            |
+
+Set `inputFrom` to `"query"`, `"body"` or `"form"` to override it, for example a `delete` that takes a list of IDs in the body:
+
+```ts
+export default r.mutation({
+  method: "delete",
+  inputFrom: "body",
+  input: z.object({ ids: z.array(z.string()) }),
+  output: z.void(),
+  handler: async ({ ctx, input }) => ctx.db.posts.deleteMany(input.ids),
+});
+```
+
+The generated client sends each route's input the way the route reads it, so call sites do not change when you change `inputFrom`.
+
+## Strings in query inputs
+
+Values in a query string arrive as strings, and a key that appears once arrives as a single string even when you meant an array. Write query input schemas for that:
+
+```ts
+import { queryArray } from "@kasugaijs/zod";
+
+const intFromString = z.codec(z.string().regex(/^\d+$/), z.int(), {
+  decode: (s) => Number(s),
+  encode: (n) => String(n),
+});
+
+export default r.query({
+  method: "get",
+  input: z.object({
+    page: intFromString.optional(), // ?page=2
+    tags: queryArray(z.string()).optional(), // ?tags=a or ?tags=a&tags=b
+  }),
+  output: PostList,
+  handler: async ({ ctx, input }) => ctx.db.posts.search(input),
+});
+```
+
+With `?page=2&tags=a`, the handler receives `{ page: 2, tags: ["a"] }`.
+
+The client sends query values as text, so for a codec that decodes to a number or a boolean, it takes either the decoded value or the string:
+
+```ts title="client.gen.ts (excerpt)"
+export type PostsSearchInput = {
+  page?: string | number;
+  tags?: string | string[];
+};
+```
+
+```ts
+await api.posts.search({ page: 2, tags: ["a"] }); // GET /api/posts/search?page=2&tags=a
+```
+
+The same applies to form fields and path parameters. In a JSON body, values keep their JSON type, so the client takes the codec's input type there.
+
+[Schema checks](/docs/guides/schema-checks) report types that a string never matches, such as `z.number()`, plain `z.array` and nested objects in query inputs, and tell you what to use instead.

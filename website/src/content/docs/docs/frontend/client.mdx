@@ -1,0 +1,127 @@
+---
+title: Fetch client
+description: createApiClient options, error handling, and the helpers exported by client.gen.ts.
+sidebar:
+  order: 5
+---
+
+`client.gen.ts` has no dependencies. It uses the platform's `fetch` (and `TextDecoderStream` for streams), so it runs wherever those are available: browsers, Node.js, Deno, Bun and edge runtimes.
+
+```ts
+import { createApiClient } from "./api/client.gen.ts";
+
+export const api = createApiClient({
+  baseUrl: "https://api.example.com",
+  headers: async () => ({ authorization: `Bearer ${await getToken()}` }),
+});
+```
+
+## Options
+
+<TypeTable
+  type={{
+    baseUrl: {
+      type: "string",
+      required: true,
+      description: "Prepended to every route's path. Use \"\" for the same origin.",
+    },
+    headers: {
+      type: "() => Record<string, string> | Promise<Record<string, string>>",
+      description: "Called before every request, so tokens can be refreshed.",
+    },
+    fetch: {
+      type: "typeof fetch",
+      default: "globalThis.fetch",
+      description: "A custom fetch, for example to add credentials: \"include\", retries or logging.",
+    },
+    onResponse: {
+      type: "(res: Response) => unknown",
+      description: "Turns every response into data or an error. Replaces the default: throw HTTPError for non-2xx, parse JSON otherwise.",
+    },
+  }}
+/>
+
+## Calling routes
+
+Routes are nested by directory. Each takes one input object and returns a promise of the output:
+
+```ts
+const user = await api.users.getUser({ id: "1" });
+await api.posts.createPost({ title: "Hello" });
+```
+
+Routes with [several success statuses](/docs/guides/status-codes#several-success-statuses) resolve to `{ status, data }`, and [stream routes](/docs/guides/streaming) return an async generator and accept `{ signal }` as a second argument.
+
+## Errors
+
+By default, a response outside 200–299 rejects with `HTTPError`. It keeps the `Response`, so you can read the status and the body:
+
+```ts
+import { HTTPError } from "./api/client.gen.ts";
+
+try {
+  await api.posts.createPost({ title: "" });
+} catch (e) {
+  if (e instanceof HTTPError && e.status === 400) {
+    const { error } = await e.response.json(); // the schema library's issues
+    showFieldErrors(error);
+  }
+}
+```
+
+`safe` turns a promise into a tuple, for code that prefers not to throw:
+
+```ts
+import { safe } from "./api/client.gen.ts";
+
+const [error, user] = await safe(api.users.getUser({ id }));
+if (error !== undefined) {
+  return <ErrorMessage error={error} />;
+}
+```
+
+`StreamError` is thrown when the server fails in the middle of a stream; see [Streaming](/docs/guides/streaming#stopping-and-errors).
+
+## Custom error handling
+
+Replace `onResponse` to use your own error type, for example one that already contains the parsed body. Whatever it returns becomes the result of the call, and whatever it throws is the error:
+
+```ts
+import { createApiClient, parseSuccess } from "./api/client.gen.ts";
+
+class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(`API ${status}`);
+  }
+}
+
+export const api = createApiClient({
+  baseUrl: "",
+  onResponse: async (res) => {
+    if (!res.ok) {
+      throw new ApiError(res.status, await res.json().catch(() => null));
+    }
+    return parseSuccess(res);
+  },
+});
+```
+
+`parseSuccess` is the default success handling: `undefined` for `204` or an empty body, parsed JSON otherwise.
+
+## Exports
+
+| Export                | Description                                                           |
+| --------------------- | --------------------------------------------------------------------- |
+| `createApiClient`     | Creates the client                                                    |
+| `ApiClient`           | The client's type, for passing it around                              |
+| `ClientOptions`       | The options' type                                                     |
+| `<Route>Input`        | Input type of each route, such as `UsersGetUserInput`                 |
+| `<Route>Output`       | Output type of each route, such as `UsersGetUserOutput`               |
+| Named types           | One type per schema registered with an `id`                           |
+| `HTTPError`           | Thrown for non-2xx responses by default                               |
+| `StreamError`         | Thrown when a stream fails after it started                           |
+| `safe`                | Turns a promise into `[error, data]`                                  |
+| `parseSuccess`        | The default parsing of a successful response                          |

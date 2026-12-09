@@ -1,0 +1,59 @@
+---
+title: CLI
+description: Check routes and write generated files from the command line, and keep them fresh in CI.
+sidebar:
+  order: 10
+---
+
+`@kasugaijs/vite` installs a `kasugai` command. It reads `apiRoutes()` from the `vite.config.ts` in the current directory, so run it where you run Vite.
+
+```sh
+kasugai check        # check route schemas for unsupported patterns
+kasugai gen          # write the generated files
+kasugai gen --check  # exit 1 if the generated files are out of date
+```
+
+The dev server does both as you edit. The CLI is for scripts and CI.
+
+## kasugai check
+
+Finds schemas that a real request or response would never match, such as `z.number()` in a query or `z.date()` in an output. It exits with `1` when there are issues.
+
+```txt
+$ kasugai check
+3 issue(s) in 7 route(s)
+posts/searchPosts.ts: output.createdAt (not-json)
+  JSON cannot carry a Date. Use a codec to a JSON type. See https://...
+posts/searchPosts.ts: input.page (not-string)
+  Query, form and path inputs arrive as text, and this field accepts number, never a string. ...
+posts/searchPosts.ts: input.tags (array)
+  A key sent once arrives as a single value, not an array. Accept one value or an array, such as queryArray(item). ...
+```
+
+Rules set to `"warn"` in `check.rules` are printed as warnings and do not change the exit code. Each rule, with examples of what it reports and how to fix it, is in [Schema checks](/docs/guides/schema-checks).
+
+## kasugai gen
+
+Writes the files configured in `generate`, and reports which changed:
+
+```txt
+$ kasugai gen
+Wrote: client.gen.ts, query.gen.ts / unchanged: swr.gen.ts, openapi.json (/app/frontend/src/api)
+```
+
+## In CI
+
+`--check` renders the files without writing them, and fails when they differ from what is on disk. Run it after installing dependencies:
+
+```yaml title=".github/workflows/ci.yml"
+- run: pnpm install --frozen-lockfile
+- run: pnpm kasugai check
+- run: pnpm kasugai gen --check
+```
+
+```txt
+$ kasugai gen --check
+Generated files are out of date (client.gen.ts, query.gen.ts). Run kasugai gen (/app/frontend/src/api)
+```
+
+A pull request that changes a route without regenerating the client then fails, before the frontend can drift from the server.

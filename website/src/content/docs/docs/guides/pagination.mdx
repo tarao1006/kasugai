@@ -1,0 +1,113 @@
+---
+title: Pagination
+description: Turn cursor-based routes into infinite queries for TanStack Query and SWR.
+sidebar:
+  order: 6
+---
+
+A query whose input has `cursor` and whose output has `nextCursor` is generated as an infinite query. Nothing on the server changes: it is still one request per page.
+
+```ts title="src/routes/posts/listPosts.ts"
+export default r.query({
+  method: "get",
+  input: z.object({ cursor: z.string().optional() }),
+  output: z.object({
+    posts: z.array(Post),
+    nextCursor: z.string().nullable(),
+  }),
+  handler: async ({ ctx, input }) => {
+    const posts = await ctx.db.posts.list({ after: input.cursor, limit: 20 });
+    return { posts, nextCursor: posts.length === 20 ? posts.at(-1)!.id : null };
+  },
+});
+```
+
+Kasugai passes `nextCursor` of the last page as `cursor` of the next one, and stops when it is `null` or missing. The cursor is left out of the input you pass, since it is managed for you.
+
+```ts title="query.gen.ts (excerpt, formatted)"
+listPosts: (input: Record<string, never>) =>
+  infiniteQueryOptions({
+    queryKey: ["posts", "listPosts", input] as const,
+    queryFn: ({ pageParam }) =>
+      api.posts.listPosts(pageParam === undefined ? input : { ...input, ["cursor"]: pageParam }),
+    initialPageParam: undefined as PostsListPostsInput["cursor"] | undefined,
+    getNextPageParam: (page) => page["nextCursor"] ?? undefined,
+  }),
+```
+
+## Using it
+
+<CodeGroup titles={["TanStack Query", "SWR"]}>
+
+```tsx
+import { useInfiniteQuery } from "@tanstack/react-query";
+
+function Posts() {
+  const { data, fetchNextPage, hasNextPage } = useInfiniteQuery(queries.posts.listPosts({}));
+  return (
+    <>
+      {data?.pages.flatMap((page) => page.posts).map((post) => (
+        <PostItem key={post.id} post={post} />
+      ))}
+      {hasNextPage && <button onClick={() => fetchNextPage()}>More</button>}
+    </>
+  );
+}
+```
+
+```tsx
+import useSWRInfinite from "swr/infinite";
+
+function Posts() {
+  const { getKey, fetcher } = swr.posts.listPosts({});
+  const { data, setSize } = useSWRInfinite(getKey, fetcher);
+  return (
+    <>
+      {data?.flatMap((page) => page.posts).map((post) => (
+        <PostItem key={post.id} post={post} />
+      ))}
+      <button onClick={() => setSize((size) => size + 1)}>More</button>
+    </>
+  );
+}
+```
+
+</CodeGroup>
+
+Other input fields, such as filters, are passed as usual and become part of the query key: `queries.posts.listPosts({ tag: "news" })`.
+
+The plain client is not affected. `api.posts.listPosts({ cursor })` fetches one page.
+
+## Other field names
+
+When your fields are named differently, choose them per route with `generate.pagination`. Return `undefined` to keep the default and `null` to turn pagination off for that route.
+
+```ts title="vite.config.ts"
+generate: {
+  outDir: "../frontend/src/api",
+  pagination: (route) =>
+    route.meta.paged ? { cursor: "page", next: "nextPage" } : undefined,
+}
+```
+
+## When the next cursor is computed
+
+When the next cursor is not a single output field, leave out `next`. The generated function then asks for `getNextPageParam` where you call it:
+
+```ts title="vite.config.ts"
+pagination: (route) => (route.meta.paged ? { cursor: "after" } : undefined),
+```
+
+```ts
+useInfiniteQuery(
+  queries.events.listEvents(
+    {},
+    {
+      getNextPageParam: (page) =>
+        page.hasMore ? page.events.at(-1)?.id : undefined,
+    },
+  ),
+);
+```
+
+For SWR the option is called `next` and receives the previous page.

@@ -1,0 +1,163 @@
+---
+title: Forms and files
+description: Accept multipart and URL-encoded forms, including file uploads, with the same validation as JSON.
+sidebar:
+  order: 7
+---
+
+`inputFrom: "form"` reads `multipart/form-data` or `application/x-www-form-urlencoded` instead of JSON. The input schema validates the form fields like any other input.
+
+```ts title="src/routes/files/upload.ts"
+import { queryArray } from "@kasugaijs/zod";
+import { z } from "zod";
+import { r } from "../../router.ts";
+
+export default r.mutation({
+  method: "post",
+  inputFrom: "form",
+  input: z.object({
+    title: z.string(),
+    tags: queryArray(z.string()).optional(),
+    file: z
+      .file()
+      .max(5 * 1024 * 1024)
+      .mime(["image/png", "image/jpeg"]),
+  }),
+  output: z.object({ id: z.string() }),
+  handler: async ({ ctx, input }) => ctx.storage.save(input.title, input.file),
+});
+```
+
+The client builds the `FormData` for you, so you pass a plain object. Files are typed as `Blob`, which a `File` is:
+
+```ts title="client.gen.ts (excerpt)"
+export type FilesUploadInput = {
+  title: string;
+  tags?: string | string[];
+  file: Blob;
+};
+```
+
+```tsx
+function UploadForm() {
+  const { mutate } = useMutation(mutations.files.upload());
+  return (
+    <input
+      type="file"
+      accept="image/png,image/jpeg"
+      onChange={(e) => {
+        const file = e.currentTarget.files?.[0];
+        if (file) mutate({ title: file.name, tags: ["avatar"], file });
+      }}
+    />
+  );
+}
+```
+
+```ts
+await api.files.upload({ title: "a", tags: ["x", "y"], file });
+// POST /api/files/upload  multipart/form-data: title=a, tags=x, tags=y, file=<binary>
+```
+
+## How fields are read
+
+- Values are strings or `File`s. Numbers and booleans arrive as strings, as in a query string, so accept them with a codec. The client then takes the decoded value too, such as `size: 64`.
+- A name that appears several times becomes an array, and one that appears once stays a single value. Use `queryArray` to always get an array, for files too: `queryArray(z.file())`.
+- Nested objects are not supported, and [schema checks](/docs/guides/schema-checks#nested) report them. Flatten them into separate fields, or send a JSON string and parse it with a codec.
+- A request with another content type reads as `{}`, so the schema reports the missing fields.
+
+## Limits
+
+Limit the size, type and count of files in the schema, as above. The limits also appear in the [OpenAPI document](/docs/guides/openapi):
+
+```json title="openapi.json (excerpt)"
+"file": {
+  "type": "string",
+  "format": "binary",
+  "contentEncoding": "binary",
+  "maxLength": 5242880,
+  "anyOf": [
+    { "contentMediaType": "image/png" },
+    { "contentMediaType": "image/jpeg" }
+  ]
+}
+```
+
+The schema runs after the body is read, so also limit the whole body in the framework. With Hono, add `bodyLimit` through `handlers`:
+
+```ts title="src/server.ts"
+import { bodyLimit } from "hono/body-limit";
+
+registerRoutes(app, r, routes, {
+  handlers: (entry) => [
+    ...(entry.target === "form" ? [bodyLimit({ maxSize: 6 * 1024 * 1024 })] : []),
+    entry.validate,
+    entry.handler,
+  ],
+});
+```
+
+<Aside title="Large files">
+  The body is read into memory. For large files, return a presigned upload URL from a route and let the client upload to storage directly.
+</Aside>
+
+## Express
+
+Express does not read request bodies itself, so a body parser has to run before the route. Kasugai reads what the parser leaves on the request, and the route, the input schema and the generated client stay the same as with Hono or h3.
+
+- **URL-encoded forms**: add `express.urlencoded()` before the routes.
+- **Multipart forms**: list a parser in the route's [`use`](/docs/guides/middleware). With [multer](https://github.com/expressjs/multer), Kasugai turns `req.file` and `req.files` into `File`s, from memory or from disk, and takes the text fields from `req.body`.
+
+```ts title="src/routes/files/upload.ts"
+import multer from "multer";
+
+const upload = multer({ dest: "uploads/", limits: { fileSize: 5 * 1024 * 1024 } });
+
+export default r.mutation({
+  method: "post",
+  inputFrom: "form",
+  use: [upload.single("file")],
+  input: z.object({ title: z.string(), file: z.file().mime(["image/png", "image/jpeg"]) }),
+  output: z.object({ id: z.string() }),
+  handler: async ({ ctx, input }) => ctx.storage.save(input.title, input.file),
+});
+```
+
+multer's options decide where files go and how large they may be; its own limits stop a large upload before it is stored. Files saved to disk are read lazily, and removing them afterwards is up to you.
+
+Any other parser works too: put an object with the fields and `File`s on `req.body`. For example with [formidable](https://github.com/node-formidable/formidable):
+
+```ts title="src/middleware/formidable.ts"
+import { openAsBlob } from "node:fs";
+import type { RequestHandler } from "express";
+import formidable from "formidable";
+
+const one = <T>(list: T[]) => (list.length === 1 ? list[0] : list);
+
+export const formidableBody: RequestHandler = (req, _res, next) => {
+  formidable()
+    .parse(req)
+    .then(async ([fields, files]) => {
+      const body: Record<string, unknown> = {};
+      for (const [name, values] of Object.entries(fields)) {
+        body[name] = one(values ?? []);
+      }
+      for (const [name, list] of Object.entries(files)) {
+        body[name] = one(
+          await Promise.all(
+            (list ?? []).map(
+              async (f) =>
+                new File([await openAsBlob(f.filepath)], f.originalFilename ?? "", {
+                  type: f.mimetype ?? "",
+                }),
+            ),
+          ),
+        );
+      }
+      req.body = body;
+      next();
+    }, next);
+};
+```
+
+If a JSON, URL-encoded or multipart body arrives and nothing has read it, the route throws [`MissingBodyParserError`](/docs/guides/routes#errors-kasugai-throws) instead of validating an empty input.

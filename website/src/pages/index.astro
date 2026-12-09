@@ -1,0 +1,29 @@
+---
+import { codeToHtml } from "shiki";
+import Header from "../components/Header.astro";
+import { HomePage } from "../components/home/HomePage";
+import { outputs, routeCode } from "../components/home/pipeline";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const highlight = (code: string, lang: string) =>
+  codeToHtml(code, {
+    lang,
+    themes: { light: "github-light", dark: "github-dark" },
+    defaultColor: false,
+  });
+
+const highlighted = {
+  route: await highlight(routeCode, "ts"),
+  outputs: await Promise.all(outputs.map((o) => highlight(o.code, o.lang))),
+};
+---
+
+<BaseLayout
+  title="kasugai"
+  description="File-based API routes that generate a typed client, TanStack Query and SWR options, and OpenAPI."
+>
+  <div class="flex min-h-screen flex-col">
+    <Header showSidebar={false} />
+    <HomePage client:load highlighted={highlighted} />
+  </div>
+</BaseLayout>

@@ -1,0 +1,165 @@
+---
+title: TanStack Query
+description: Use the generated queryOptions and mutationOptions with TanStack Query in React.
+sidebar:
+  order: 6
+---
+
+`query.gen.ts` turns every route into options for TanStack Query: `queryOptions` for queries, `infiniteQueryOptions` for [paginated queries](/docs/guides/pagination), `mutationOptions` for mutations, and a streamed query for [streams](/docs/guides/streaming). You pass them to TanStack Query's own hooks, so everything TanStack Query offers keeps working.
+
+## Setup
+
+`query.gen.ts` is written by default and imports from `@tanstack/react-query`, so install it in the frontend:
+
+<PackageManagers pkg="@tanstack/react-query" />
+
+Create the client and the options once, next to your `QueryClient`:
+
+```ts title="src/api.ts"
+import { QueryClient } from "@tanstack/react-query";
+import { createApiClient } from "./api/client.gen.ts";
+import { createMutations, createQueries } from "./api/query.gen.ts";
+
+export const api = createApiClient({ baseUrl: "" });
+export const queries = createQueries(api);
+export const mutations = createMutations(api);
+
+export const queryClient = new QueryClient();
+```
+
+```tsx title="src/main.tsx"
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "./api.ts";
+
+createRoot(root).render(
+  <QueryClientProvider client={queryClient}>
+    <App />
+  </QueryClientProvider>,
+);
+```
+
+## Queries
+
+`queries.<path>(input)` returns `queryOptions` with the key and the function filled in. Pass it to any hook or method that takes query options:
+
+```tsx
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+
+function UserName({ id }: { id: string }) {
+  const { data, isPending } = useQuery(queries.users.getUser({ id }));
+  if (isPending) return <Spinner />;
+  return <span>{data?.name}</span>;
+}
+
+function UserNameSuspense({ id }: { id: string }) {
+  const { data } = useSuspenseQuery(queries.users.getUser({ id }));
+  return <span>{data.name}</span>;
+}
+```
+
+Spread it to add your own options:
+
+```ts
+useQuery({
+  ...queries.users.getUser({ id }),
+  staleTime: 60_000,
+  enabled: id !== "",
+  select: (user) => user.name,
+});
+```
+
+The same object works outside components, for example to prefetch in a router loader or to read the cache. The type of the data follows from the options:
+
+```ts
+await queryClient.ensureQueryData(queries.users.getUser({ id }));
+
+const user = queryClient.getQueryData(queries.users.getUser({ id }).queryKey);
+//    ^? { id: string; name: string } | undefined
+```
+
+## Query keys
+
+Every key starts with the route's path segments and ends with the input:
+
+```ts
+queries.users.getUser({ id: "1" }).queryKey;
+// ["users", "getUser", { id: "1" }]
+```
+
+So you can invalidate at any level:
+
+```ts
+// one user
+queryClient.invalidateQueries({ queryKey: queries.users.getUser({ id: "1" }).queryKey });
+// every getUser
+queryClient.invalidateQueries({ queryKey: ["users", "getUser"] });
+// everything under src/routes/users
+queryClient.invalidateQueries({ queryKey: ["users"] });
+```
+
+## Mutations
+
+`mutations.<path>()` returns `mutationOptions`. Spread it into `useMutation` and add what should happen around it:
+
+```tsx
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+function NewPost() {
+  const queryClient = useQueryClient();
+  const { mutate, isPending } = useMutation({
+    ...mutations.posts.createPost(),
+    onSuccess: (post) => {
+      queryClient.setQueryData(queries.posts.getPost({ id: post.id }).queryKey, post);
+      return queryClient.invalidateQueries({ queryKey: ["posts", "listPosts"] });
+    },
+  });
+  return (
+    <button disabled={isPending} onClick={() => mutate({ title: "Hello" })}>
+      Post
+    </button>
+  );
+}
+```
+
+Mutation keys are the path segments, such as `["posts", "createPost"]`, so `useIsMutating({ mutationKey: ["posts"] })` and `useMutationState` can find them.
+
+## Pagination and streams
+
+Paginated routes return `infiniteQueryOptions`, and stream routes return query options built with `experimental_streamedQuery`, whose data is the array of events received so far:
+
+```tsx
+const posts = useInfiniteQuery(queries.posts.listPosts({}));
+const chat = useQuery(queries.chat.complete({ prompt }));
+```
+
+See [Pagination](/docs/guides/pagination) and [Streaming](/docs/guides/streaming) for the details.
+
+## Errors
+
+A failed request rejects with [`HTTPError`](/docs/frontend/client#errors), so `error` is an `HTTPError` with the status and the response. A common setup is to retry only server errors:
+
+```ts title="src/api.ts"
+import { HTTPError } from "./api/client.gen.ts";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (count, error) =>
+        !(error instanceof HTTPError && error.status < 500) && count < 3,
+    },
+  },
+});
+```
+
+## Per-user caches
+
+With [`queryKeyPrefix`](/docs/guides/code-generation#separate-caches-per-user), `createQueries` takes a second argument, and the keys of the routes you chose start with its values:
+
+```ts
+const queries = createQueries(api, { userId: session.userId });
+
+queries.posts.listPosts({}).queryKey;
+// ["u_1", "posts", "listPosts", {}]
+```
+
+Create `queries` where the session is known, for example in a context provider, and create it again when the user changes. To invalidate these routes by prefix, start the key with the same value: `queryClient.invalidateQueries({ queryKey: [session.userId, "posts"] })`.
