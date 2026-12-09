@@ -1,0 +1,52 @@
+{
+  "name": "@kasugaijs/hono",
+  "version": "0.0.0",
+  "description": "Hono adapter for kasugai routes",
+  "keywords": [
+    "kasugai"
+  ],
+  "homepage": "https://github.com/tarao1006/kasugai#readme",
+  "bugs": {
+    "url": "https://github.com/tarao1006/kasugai/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Taiga Katarao",
+    "url": "https://github.com/tarao1006"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarao1006/kasugai.git",
+    "directory": "packages/hono"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/__tests__"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@kasugaijs/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "dependencies": {
+    "kasugai": "workspace:*"
+  },
+  "devDependencies": {
+    "@kasugaijs/zod": "workspace:*",
+    "hono": "catalog:",
+    "hono4": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "hono": "^4.6.0 || ^5.0.0"
+  }
+}
